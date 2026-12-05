@@ -43,11 +43,11 @@ Steam counts playtime in batches while a session reports games as running. Ciber
 
 ## Screenshots
 
-| Panel | Farm | Add game |
+| Panel | Farm | History |
 | --- | --- | --- |
-| ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![Add game](docs/screenshots/modal.png) |
+| ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![History](docs/screenshots/history.png) |
 
-<sub>Captured from a clean profile (`--shot`) with no account for privacy.</sub>
+<sub>Captured in English with a throwaway demo profile (`--shot-demo`); no real account is involved.</sub>
 
 ## Install
 
@@ -120,6 +120,7 @@ The first headless start needs an account. Either open the app once on that Wind
 | `--shot-modal=<id>` | Clicks an element before capturing (for example `add-game`). |
 | `--shot-guard` | Shows the Steam Guard block. |
 | `--shot-lang=<code>` | Switches the language before capturing. |
+| `--shot-demo` | Seeds the throwaway profile with a demo account and queue, for documentation screenshots. |
 
 `--shot` never reads or writes your real data: it runs on a temporary profile under `%TEMP%` and deletes it on exit.
 

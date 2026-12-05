@@ -47,7 +47,7 @@ Copy a table, translate the values, add the code to `LANGUAGES` and `DICTIONARIE
 - One logical change per PR; keep unrelated formatting out.
 - Write commit subjects in the imperative, short and specific (`Fix window geometry when the display is gone`).
 - In the PR description: what changed, why, how you tested it, and anything you could not test.
-- UI changes: include a screenshot (`--shot` uses a throwaway profile, so it is safe to capture without exposing an account).
+- UI changes: include a screenshot. `--shot` uses a throwaway profile, so it is safe to capture without exposing an account; `--shot-demo` seeds that profile with a demo account and queue for documentation shots.
 
 ## Licence
 

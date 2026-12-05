@@ -7,6 +7,7 @@ All notable changes to Ciberespai are documented here. The format follows [Keep 
 ### Added
 
 - English and Spanish documentation, MIT licence, contribution and security guides, issue templates and CI checks.
+- `--shot-demo` and refreshed screenshots (panel, farm, history) captured in English from a throwaway demo profile.
 
 ## [1.0.0] — 2026-12-05
 

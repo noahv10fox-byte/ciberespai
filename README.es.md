@@ -43,11 +43,11 @@ Steam apunta las horas por lotes mientras una sesión reporta juegos en ejecuci�
 
 ## Capturas
 
-| Panel | Farm | Añadir juego |
+| Panel | Farm | Historial |
 | --- | --- | --- |
-| ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![Añadir juego](docs/screenshots/modal.png) |
+| ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![Historial](docs/screenshots/history.png) |
 
-<sub>Capturadas con `--shot` desde un perfil limpio, sin cuenta, por privacidad.</sub>
+<sub>Capturadas en inglés con un perfil de demo desechable (`--shot-demo`); sin ninguna cuenta real.</sub>
 
 ## Instalación
 
@@ -120,6 +120,7 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 | `--shot-modal=<id>` | Pulsa un elemento antes de capturar (por ejemplo `add-game`). |
 | `--shot-guard` | Muestra el bloque de Steam Guard. |
 | `--shot-lang=<código>` | Cambia el idioma antes de capturar. |
+| `--shot-demo` | Rellena el perfil desechable con una cuenta y una cola de ejemplo, para las capturas de documentación. |
 
 `--shot` nunca lee ni escribe tus datos reales: trabaja sobre un perfil temporal en `%TEMP%` que borra al salir.
 

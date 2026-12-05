@@ -74,7 +74,7 @@ History entries store keys rather than sentences, so switching language repaints
 `--shot=<file>` is a development aid used for the README. It is detected before the store is initialised:
 
 1. A temporary profile is created under `%TEMP%` and `app.setPath('userData', …)` points there, so the capture cannot read or write real credentials (the legacy `state.json` migration is skipped as well).
-2. The window is shown without stealing focus (`showInactive`), optional steps run (`--shot-view`, `--shot-modal`, `--shot-guard`, `--shot-lang`), and the page is captured after a short settle delay.
+2. The window is shown without stealing focus (`showInactive`), optional steps run (`--shot-view`, `--shot-modal`, `--shot-guard`, `--shot-lang`), and the page is captured after a short settle delay. With `--shot-demo` the throwaway profile is seeded first with a demo account, three games and a few history entries, and the session is marked online in memory only — nothing connects to Steam.
 3. The PNG is written, the temporary profile is deleted and the process exits.
 
 ## Release pipeline

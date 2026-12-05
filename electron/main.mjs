@@ -39,6 +39,9 @@ import { searchApps } from '../src/steamstore.mjs';
   const SHOT_MODAL = switchValue('shot-modal') || process.env.CIBERESPAI_SHOT_MODAL || '';
   const SHOT_GUARD = process.argv.includes('--shot-guard') || process.env.CIBERESPAI_SHOT_GUARD === '1';
   const SHOT_LANG = switchValue('shot-lang') || process.env.CIBERESPAI_SHOT_LANG || '';
+  // Datos de ejemplo para las capturas del README. Solo puede activarse junto a
+  // `--shot`, así que nunca escribe en el perfil real.
+  const SHOT_DEMO = Boolean(SHOT) && (process.argv.includes('--shot-demo') || process.env.CIBERESPAI_SHOT_DEMO === '1');
   const START_HIDDEN = process.argv.includes('--tray');
   const PORTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR || '';
 
@@ -117,6 +120,52 @@ function shotLog(message) {
   try {
     appendFileSync(SHOT_LOG, `${new Date().toISOString()} ${message}\n`);
   } catch {}
+}
+
+/* ---------------- datos de ejemplo para capturas ---------------- */
+
+// `--shot-demo` rellena el perfil desechable con una cuenta y una cola de
+// ejemplo, para que las capturas de documentación no salgan vacías ni en
+// OFFLINE. La sesión se marca como online en memoria: no se conecta a Steam.
+const DEMO_STATE = {
+  account: {
+    accountName: 'demo_player',
+    password: '',
+    refreshToken: '',
+    sharedSecret: '',
+    remember: true,
+    autoConnect: false,
+  },
+  settings: { language: 'en' },
+  games: [
+    { appid: 440, name: 'Team Fortress 2', targetSeconds: 7200, elapsedSeconds: 5412, totalSeconds: 482300 },
+    { appid: 1245620, name: 'Elden Ring', targetSeconds: 3600, elapsedSeconds: 1930, totalSeconds: 96000 },
+    { appid: 1145350, name: 'Hades II', targetSeconds: 0, elapsedSeconds: 845, totalSeconds: 845 },
+  ],
+};
+
+const DEMO_LOG = [
+  ['log.steam.connected', {}, 'ok', 54],
+  ['log.sessionSaved', {}, 'ok', 52],
+  ['log.gameAdded', { name: 'Team Fortress 2', minutes: 120 }, 'ok', 48],
+  ['log.gameAdded', { name: 'Elden Ring', minutes: 90 }, 'ok', 41],
+  ['log.steam.commit', {}, 'info', 32],
+  ['log.targetUpdated', { name: 'Elden Ring', minutes: 60 }, 'info', 18],
+  ['log.gameAdded', { name: 'Hades II', minutes: 0 }, 'ok', 6],
+];
+
+function seedShotDemoState() {
+  writeFileSync(join(DATA_DIR, 'state.json'), JSON.stringify(DEMO_STATE, null, 2), 'utf8');
+}
+
+function seedShotDemoSession() {
+  farm.steam.status = 'online';
+  farm.steam.persona = 'demo_player';
+  for (const game of farm.state.games) game.status = 'active';
+  const now = Date.now();
+  for (const [key, vars, level, minutesAgo] of DEMO_LOG) {
+    farm.logs.push({ t: now - minutesAgo * 60000, key, vars, level });
+  }
 }
 
 // La carpeta temporal de la captura se borra al terminar, con la imagen ya escrita.
@@ -297,9 +346,11 @@ function createWindow() {
       } catch (err) {
         shotLog(`showInactive failed ${err}`);
       }
+      // Con datos de ejemplo se espera algo más: las carátulas llegan del CDN de
+      // Steam y conviene que la captura las pille ya pintadas.
       setTimeout(() => {
         prepare().then(capture);
-      }, 2600);
+      }, SHOT_DEMO ? 4200 : 2600);
     });
     win.webContents.once('did-finish-load', () => shotLog('did-finish-load'));
     win.webContents.once('did-fail-load', (_e, code, desc) => shotLog(`did-fail-load ${code} ${desc}`));
@@ -502,7 +553,9 @@ async function boot() {
   nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(null);
 
+  if (SHOT_DEMO) seedShotDemoState();
   farm = new Farm(await loadState());
+  if (SHOT_DEMO) seedShotDemoSession();
   registerIpc();
   createTray();
   if (!START_HIDDEN || !hasTray()) createWindow();
