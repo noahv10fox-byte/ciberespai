@@ -21,9 +21,9 @@ Add games, choose a target, and let the engine report them as running — no ser
 
 ## Demo
 
-<video src="https://raw.githubusercontent.com/noahv10fox-byte/ciberespai/main/docs/showcase.mp4" controls muted loop playsinline width="100%"></video>
+[![Ciberespai demo: panel, farm and the add-game flow](docs/screenshots/showcase-demo.gif)](https://github.com/noahv10fox-byte/ciberespai/raw/main/docs/showcase.mp4)
 
-<sub>36-second tour at 1440p/60 fps: panel, farm, pause and resume, a live Steam store search, history, account, about and the five languages — recorded with a throwaway demo profile. [Download the MP4](docs/showcase.mp4).</sub>
+<sub>13-second loop of the real app. Full **[36-second tour at 1440p / 60 fps](docs/showcase.mp4)** (17 MB): panel, farm, pause and resume, a live Steam store search, history, account, about and the five languages — recorded with a throwaway demo profile.</sub>
 
 ## Why
 

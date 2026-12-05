@@ -21,9 +21,9 @@ Añade juegos, elige un objetivo y deja que el motor los reporte como en ejecuci
 
 ## Demo
 
-<video src="https://raw.githubusercontent.com/noahv10fox-byte/ciberespai/main/docs/showcase.mp4" controls muted loop playsinline width="100%"></video>
+[![Demo de Ciberespai: panel, farm y flujo de añadir juego](docs/screenshots/showcase-demo.gif)](https://github.com/noahv10fox-byte/ciberespai/raw/main/docs/showcase.mp4)
 
-<sub>Recorrido de 36 segundos a 1440p/60 fps: panel, farm, pausa y reanudación, búsqueda real en la tienda de Steam, historial, cuenta, acerca y los cinco idiomas — grabado con un perfil de demo desechable. [Descargar el MP4](docs/showcase.mp4).</sub>
+<sub>Bucle de 13 segundos de la app real. Recorrido completo de **[36 segundos a 1440p / 60 fps](docs/showcase.mp4)** (17 MB): panel, farm, pausa y reanudación, búsqueda real en la tienda de Steam, historial, cuenta, acerca y los cinco idiomas — grabado con un perfil de demo desechable.</sub>
 
 ## Por qué
 
