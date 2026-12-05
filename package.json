@@ -1,0 +1,81 @@
+{
+  "name": "ciberespai",
+  "productName": "Ciberespai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ciberespai · motor local de horas para Steam",
+  "author": "JUANKARFOX",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/noahv10fox-byte/ciberespai.git"
+  },
+  "homepage": "https://github.com/noahv10fox-byte/ciberespai#readme",
+  "bugs": {
+    "url": "https://github.com/noahv10fox-byte/ciberespai/issues"
+  },
+  "keywords": [
+    "steam",
+    "electron",
+    "playtime",
+    "idle",
+    "windows",
+    "i18n"
+  ],
+  "main": "electron/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "headless": "bun src/headless.mjs",
+    "check": "bun scripts/check.mjs",
+    "icons": "electron scripts/make-icons.mjs",
+    "dist": "electron-builder --win dir && bun scripts/finalize-release.mjs",
+    "dist:nsis": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.ciberespai.app",
+    "productName": "Ciberespai",
+    "asar": true,
+    "compression": "store",
+    "electronLanguages": [
+      "es",
+      "en-US"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "renderer/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": true,
+      "runAfterFinish": true,
+      "shortcutName": "Ciberespai",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "artifactName": "Ciberespai-Setup-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "steam-totp": "^2.1.2",
+    "steam-user": "^5.3.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  }
+}

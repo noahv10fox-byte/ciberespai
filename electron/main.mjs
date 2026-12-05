@@ -1,0 +1,560 @@
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  powerSaveBlocker,
+  safeStorage,
+  screen,
+  shell,
+} from 'electron';
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Farm } from '../src/farm.mjs';
+import { DEFAULT_LANGUAGE, LANGUAGES, dictionaries, translate } from '../src/i18n.mjs';
+import { initStore, loadState } from '../src/store.mjs';
+import { searchApps } from '../src/steamstore.mjs';
+
+  const ROOT = join(import.meta.dirname, '..');
+  // `--shot=<ruta>` (o CIBERESPAI_SHOT) abre la ventana, espera a que pinte y
+  // guarda un PNG. Se acepta también la variante de Chromium (`--shot <ruta>`)
+  // por si el lanzador separa el valor del interruptor.
+  const SHOT_ARG = process.argv.find((arg) => arg.startsWith('--shot='));
+  const SHOT_SWITCH = app.commandLine.getSwitchValue('shot');
+  const SHOT_VALUE = SHOT_ARG ? SHOT_ARG.slice(7) : SHOT_SWITCH || process.env.CIBERESPAI_SHOT || '';
+  const SHOT = SHOT_VALUE ? SHOT_VALUE : null;
+  const SHOT_ABS = SHOT ? resolve(process.cwd(), SHOT) : null;
+  const SHOT_LOG = process.env.CIBERESPAI_SHOT_LOG || (SHOT_ABS ? `${SHOT_ABS}.log` : null);
+  // Opcionales para orientar la captura: pestaña, modal a abrir y bloque de
+  // Steam Guard visible. Son solo para `--shot`, no afectan al uso normal.
+  const switchValue = (name) => {
+    const arg = process.argv.find((value) => value.startsWith(`--${name}=`));
+    return arg ? arg.slice(name.length + 3) : app.commandLine.getSwitchValue(name);
+  };
+  const SHOT_VIEW = switchValue('shot-view') || process.env.CIBERESPAI_SHOT_VIEW || '';
+  const SHOT_MODAL = switchValue('shot-modal') || process.env.CIBERESPAI_SHOT_MODAL || '';
+  const SHOT_GUARD = process.argv.includes('--shot-guard') || process.env.CIBERESPAI_SHOT_GUARD === '1';
+  const SHOT_LANG = switchValue('shot-lang') || process.env.CIBERESPAI_SHOT_LANG || '';
+  const START_HIDDEN = process.argv.includes('--tray');
+  const PORTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR || '';
+
+  // En modo captura, todo el perfil (datos, caché de Chromium, ajustes) vive en
+  // una carpeta temporal desechable: una captura no puede leer ni escribir las
+  // credenciales de Steam ni el estado real guardados en este equipo.
+  const SHOT_PROFILE = SHOT ? mkdtempSync(join(tmpdir(), 'ciberespai-shot-')) : '';
+  if (SHOT_PROFILE) app.setPath('userData', SHOT_PROFILE);
+  const DATA_DIR = initStore(join(app.getPath('userData'), 'data'), secretCipher());
+
+migrateLegacyState();
+
+// safeStorage asíncrono (Electron 45): mismo formato que antes, base64 del
+// buffer cifrado tras el prefijo `enc:v1:` que aplica store.mjs.
+function secretCipher() {
+  return {
+    available: async () => {
+      try {
+        return await safeStorage.isAsyncEncryptionAvailable();
+      } catch {
+        return false;
+      }
+    },
+    encrypt: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+    decrypt: async (token) => {
+      const { result } = await safeStorage.decryptStringAsync(Buffer.from(token, 'base64'));
+      return result;
+    },
+  };
+}
+
+let farm = null;
+let win = null;
+let tray = null;
+let trayTooltip = '';
+let trayMenuLanguage = '';
+let winMaximized = false;
+let quitting = false;
+let flushStarted = false;
+let quitFlushed = false;
+let suspendBlocker = null;
+
+// La bandeja, el bloqueo de suspensión y el renderer son accesorios: si algo
+// falla ahí, se registra y el farmeo sigue. Nunca debe tumbar el bucle de Farm.
+function safe(label, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`${label} failed:`, err);
+  }
+}
+
+function migrateLegacyState() {
+  // El perfil de captura estrena carpeta: no debe heredar el state.json real
+  // (con la cuenta y los secretos del equipo que hace las capturas).
+  if (SHOT) return;
+  try {
+    const target = join(DATA_DIR, 'state.json');
+    if (existsSync(target)) return;
+    const sources = [
+      PORTABLE_DIR ? join(PORTABLE_DIR, 'data', 'state.json') : null,
+      join(ROOT, 'data', 'state.json'),
+      join(process.cwd(), 'data', 'state.json'),
+    ].filter(Boolean);
+    for (const source of sources) {
+      if (existsSync(source)) {
+        copyFileSync(source, target);
+        return;
+      }
+    }
+  } catch {}
+}
+
+function shotLog(message) {
+  if (!SHOT_LOG) return;
+  try {
+    appendFileSync(SHOT_LOG, `${new Date().toISOString()} ${message}\n`);
+  } catch {}
+}
+
+// La carpeta temporal de la captura se borra al terminar, con la imagen ya escrita.
+function cleanupShotProfile() {
+  if (!SHOT_PROFILE) return;
+  shotLog(`profile cleanup ${SHOT_PROFILE}`);
+  try {
+    rmSync(SHOT_PROFILE, { recursive: true, force: true });
+  } catch {}
+}
+
+/* ---------------- geometría de la ventana ---------------- */
+
+// La ventana recuerda tamaño y posición entre arranques. Si el monitor guardado
+// ya no existe o es más pequeño, se recoloca dentro del escritorio actual.
+const WINDOW_STATE_FILE = join(DATA_DIR, 'window.json');
+const DEFAULT_WINDOW = { width: 1280, height: 820 };
+const MIN_WINDOW = { width: 1000, height: 640 };
+
+// El maximizado se devuelve aunque las medidas no sirvan: si solo se perdió el
+// tamaño, la ventana debe abrirse igualmente maximizada.
+function readWindowState() {
+  try {
+    const raw = JSON.parse(readFileSync(WINDOW_STATE_FILE, 'utf8'));
+    const maximized = raw?.maximized === true;
+    const values = ['x', 'y', 'width', 'height'].map((key) => Number(raw?.bounds?.[key]));
+    if (!values.every((value) => Number.isFinite(value))) return { bounds: null, maximized };
+    const [x, y, width, height] = values.map(Math.round);
+    if (width < MIN_WINDOW.width || height < MIN_WINDOW.height) return { bounds: null, maximized };
+    return { bounds: { x, y, width, height }, maximized };
+  } catch {
+    return { bounds: null, maximized: false };
+  }
+}
+
+function restoredWindowState() {
+  const saved = readWindowState();
+  if (!saved.bounds) return { bounds: null, maximized: saved.maximized };
+  const area = screen.getDisplayMatching(saved.bounds).workArea;
+  const { bounds } = saved;
+  // Se exige un trozo visible (120×80) para no abrir la ventana fuera de vista.
+  const visible =
+    bounds.x < area.x + area.width - 120 &&
+    bounds.x + bounds.width > area.x + 120 &&
+    bounds.y < area.y + area.height - 80 &&
+    bounds.y + bounds.height > area.y + 80;
+  if (!visible) return { bounds: null, maximized: saved.maximized };
+  const width = Math.min(bounds.width, area.width);
+  const height = Math.min(bounds.height, area.height);
+  const x = Math.min(Math.max(bounds.x, area.x), area.x + area.width - width);
+  const y = Math.min(Math.max(bounds.y, area.y), area.y + area.height - height);
+  return { bounds: { x, y, width, height }, maximized: saved.maximized };
+}
+
+function persistWindowState() {
+  if (SHOT || !win || win.isDestroyed()) return;
+  try {
+    // getNormalBounds() da el tamaño restaurado incluso minimizada o maximizada.
+    // El maximizado sale del estado recordado por eventos: al minimizar, Windows
+    // deja de considerar la ventana maximizada y se perdería al salir.
+    const bounds = win.getNormalBounds();
+    writeFileSync(WINDOW_STATE_FILE, JSON.stringify({ bounds, maximized: winMaximized }, null, 2), 'utf8');
+  } catch {}
+}
+
+function createWindow() {
+  // En modo captura se ignora y no se guarda la geometría: las capturas salen
+  // siempre del mismo tamaño y sin tocar los datos del usuario.
+  const geometry = SHOT ? { bounds: null, maximized: false } : restoredWindowState();
+  const bounds = geometry.bounds;
+  win = new BrowserWindow({
+    ...(bounds
+      ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }
+      : DEFAULT_WINDOW),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
+    backgroundColor: '#000000',
+    show: false,
+    title: 'Ciberespai',
+    icon: join(ROOT, 'renderer', 'icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(import.meta.dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+
+  win.loadFile(join(ROOT, 'renderer', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  if (!SHOT) {
+    winMaximized = geometry.maximized;
+    if (winMaximized) win.maximize();
+    let saveTimer = null;
+    const saveSoon = () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(persistWindowState, 400);
+      saveTimer.unref?.();
+    };
+    win.on('resize', saveSoon);
+    win.on('move', saveSoon);
+    win.on('maximize', () => {
+      winMaximized = true;
+      saveSoon();
+    });
+    win.on('unmaximize', () => {
+      winMaximized = false;
+      saveSoon();
+    });
+    win.on('closed', () => clearTimeout(saveTimer));
+  }
+
+  // Solo se oculta a la bandeja si la bandeja existe de verdad. Sin ella, la
+  // ventana se minimiza: el farmeo sigue y siempre se puede recuperar desde la
+  // barra de tareas.
+  win.on('close', (event) => {
+    persistWindowState();
+    if (quitting) return;
+    event.preventDefault();
+    if (hasTray()) win.hide();
+    else win.minimize();
+  });
+
+  win.on('closed', () => {
+    win = null;
+  });
+
+  if (SHOT) {
+    // Una ventana nunca mostrada no pinta: sin mostrarla, capturePage devuelve
+    // una imagen vacía. showInactive pinta sin robar el foco al usuario.
+    const capture = async () => {
+      try {
+        const image = await win.webContents.capturePage();
+        const png = image.toPNG();
+        writeFileSync(SHOT_ABS, png);
+        shotLog(`capture ok bytes=${png.length} path=${SHOT_ABS}`);
+        console.log('shot written', SHOT_ABS, png.length);
+      } catch (err) {
+        shotLog(`capture failed ${err?.stack || err}`);
+        console.error('shot failed', err);
+      }
+      cleanupShotProfile();
+      app.exit(0);
+    };
+
+    const prepare = async () => {
+      const steps = [];
+      if (SHOT_VIEW) steps.push(`document.querySelector('.tab[data-tab="${SHOT_VIEW}"]')?.click();`);
+      if (SHOT_MODAL) steps.push(`document.getElementById(${JSON.stringify(SHOT_MODAL)})?.click();`);
+      if (SHOT_GUARD) steps.push("document.getElementById('guard-block')?.classList.remove('is-hidden');");
+      if (SHOT_LANG) {
+        // Cambio de idioma por el mismo camino que un clic real en el menú.
+        steps.push("document.getElementById('lang-btn')?.click();");
+        steps.push(
+          `[...document.querySelectorAll('.lang-option')].find((el) => el.querySelector('i')?.textContent.trim().toLowerCase() === '${SHOT_LANG}')?.click();`,
+        );
+      }
+      if (!steps.length) return;
+      try {
+        await win.webContents.executeJavaScript(steps.join('\n'));
+        await new Promise((done) => setTimeout(done, 900));
+        shotLog(`prepared view=${SHOT_VIEW} modal=${SHOT_MODAL} guard=${SHOT_GUARD} lang=${SHOT_LANG}`);
+      } catch (err) {
+        shotLog(`prepare failed ${err?.message || err}`);
+      }
+    };
+
+    shotLog(`shot requested path=${SHOT_ABS} profile=${SHOT_PROFILE} argv=${JSON.stringify(process.argv)}`);
+    win.once('ready-to-show', () => {
+      shotLog('ready-to-show');
+      try {
+        win.showInactive();
+      } catch (err) {
+        shotLog(`showInactive failed ${err}`);
+      }
+      setTimeout(() => {
+        prepare().then(capture);
+      }, 2600);
+    });
+    win.webContents.once('did-finish-load', () => shotLog('did-finish-load'));
+    win.webContents.once('did-fail-load', (_e, code, desc) => shotLog(`did-fail-load ${code} ${desc}`));
+    setTimeout(() => {
+      shotLog('ready-to-show timeout, capturing anyway');
+      if (!win.isDestroyed()) capture();
+      else {
+        cleanupShotProfile();
+        app.exit(0);
+      }
+    }, 15000).unref();
+  }
+}
+
+function hasTray() {
+  try {
+    return !!tray && !tray.isDestroyed();
+  } catch {
+    return false;
+  }
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function startFarming() {
+  safe('startAll', () => farm?.startAll());
+}
+
+function stopFarming() {
+  safe('stopAll', () => farm?.stopAll());
+}
+
+function quitApp() {
+  quitting = true;
+  app.quit();
+}
+
+// Solo en desarrollo: `--no-tray` o CIBERESPAI_NO_TRAY=1 fuerza un fallo de
+// bandeja para probar el respaldo (cerrar la ventana la minimiza).
+function forceTrayFailure() {
+  return !app.isPackaged && (process.argv.includes('--no-tray') || process.env.CIBERESPAI_NO_TRAY === '1');
+}
+
+function currentLanguage() {
+  return farm?.state?.settings?.language || DEFAULT_LANGUAGE;
+}
+
+function t(key, vars) {
+  return translate(currentLanguage(), key, vars);
+}
+
+// Electron no retraduce un menú ya creado: al cambiar de idioma se reconstruye.
+function buildTrayMenu() {
+  trayMenuLanguage = currentLanguage();
+  return Menu.buildFromTemplate([
+    { label: t('tray.show'), click: () => safe('show', showWindow) },
+    { type: 'separator' },
+    { label: t('tray.start'), click: startFarming },
+    { label: t('tray.stop'), click: stopFarming },
+    { type: 'separator' },
+    { label: t('tray.quit'), click: quitApp },
+  ]);
+}
+
+function createTray() {
+  try {
+    if (forceTrayFailure()) throw new Error('fallo de bandeja forzado (desarrollo)');
+    const source = nativeImage.createFromPath(join(ROOT, 'renderer', 'icon.png'));
+    tray = new Tray(source.isEmpty() ? source : source.resize({ width: 16, height: 16 }));
+    tray.setContextMenu(buildTrayMenu());
+    tray.on('click', () => safe('show', showWindow));
+    tray.on('double-click', () => safe('show', showWindow));
+    refreshTray(farm ? farm.snapshot() : null);
+  } catch (err) {
+    console.error('tray failed:', err);
+    tray = null;
+  }
+}
+
+function refreshTray(snapshot) {
+  if (!tray || !snapshot) return;
+  if (trayMenuLanguage !== currentLanguage()) tray.setContextMenu(buildTrayMenu());
+  const running = snapshot.games.some((g) => g.status === 'active' || g.status === 'waiting');
+  const online = snapshot.account.status === 'online';
+  const state = running ? t('tray.tipFarming') : online ? t('tray.tipWaiting') : t('tray.tipOffline');
+  const tip = `Ciberespai · ${state}`;
+  if (tip === trayTooltip) return;
+  trayTooltip = tip;
+  tray.setToolTip(tip);
+}
+
+function stopSuspendBlocker() {
+  if (suspendBlocker === null) return;
+  try {
+    powerSaveBlocker.stop(suspendBlocker);
+  } catch {}
+  suspendBlocker = null;
+}
+
+function updateSuspendBlocker(active) {
+  if (active && suspendBlocker === null) {
+    suspendBlocker = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (!active) {
+    stopSuspendBlocker();
+  }
+}
+
+// Arranca con la sesión de Windows ya en la bandeja. setLoginItemSettings es
+// idempotente: reescribe la entrada con la ruta actual de la app.
+function enableAutoStart() {
+  if (!app.isPackaged || SHOT) return;
+  safe('autostart', () =>
+    app.setLoginItemSettings({
+      openAtLogin: true,
+      name: 'Ciberespai',
+      path: process.execPath,
+      args: ['--tray'],
+    }),
+  );
+}
+
+async function run(action, payload = {}) {
+  switch (action) {
+    case 'login':
+      return farm.login(payload);
+    case 'guard':
+      return farm.submitGuard(payload.code);
+    case 'resendGuard':
+      return farm.resendGuard();
+    case 'logout':
+      return farm.logout();
+    case 'setLanguage':
+      return farm.setLanguage(payload.language);
+    case 'addGame':
+      return farm.addGame(payload);
+    case 'patchGame':
+      return farm.patchGame(payload.appid, payload);
+    case 'removeGame':
+      return farm.removeGame(payload.appid);
+    case 'stopAll':
+      return farm.stopAll();
+    case 'clearDone':
+      return farm.clearDone();
+    default:
+      throw Object.assign(new Error('Acción desconocida.'), { code: 'unknownAction' });
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle('state:get', () => farm.snapshot());
+
+  ipcMain.handle('i18n:get', () => ({
+    languages: LANGUAGES,
+    defaultLanguage: DEFAULT_LANGUAGE,
+    tables: dictionaries(),
+  }));
+
+  ipcMain.handle('search', async (_event, query) => {
+    try {
+      return { ok: true, items: await searchApps(query) };
+    } catch (err) {
+      return { ok: false, items: [], error: 'No se pudo buscar en la tienda de Steam.' };
+    }
+  });
+
+  ipcMain.handle('action', async (_event, action, payload) => {
+    try {
+      return { ok: true, data: await run(action, payload || {}) };
+    } catch (err) {
+      // El renderer traduce `code`; `error` queda como respaldo legible.
+      return { ok: false, error: err?.message || 'Error inesperado.', code: err?.code, vars: err?.vars };
+    }
+  });
+
+  farm.on('state', (snapshot) => {
+    const snap = snapshot || farm.snapshot();
+    safe('renderer', () => {
+      if (win && !win.isDestroyed()) win.webContents.send('state', snap);
+    });
+    safe('tray', () => refreshTray(snap));
+    safe('power', () => updateSuspendBlocker(snap.account.status === 'online'));
+  });
+
+  farm.on('log', (entry) => {
+    safe('renderer', () => {
+      if (win && !win.isDestroyed()) win.webContents.send('log', entry);
+    });
+  });
+}
+
+async function boot() {
+  nativeTheme.themeSource = 'dark';
+  Menu.setApplicationMenu(null);
+
+  farm = new Farm(await loadState());
+  registerIpc();
+  createTray();
+  if (!START_HIDDEN || !hasTray()) createWindow();
+  enableAutoStart();
+
+  app.on('activate', showWindow);
+
+  app.on('window-all-closed', () => {
+    safe('persist', () => farm?.persist());
+    if (!hasTray()) quitApp();
+  });
+
+  // El guardado cifrado es asíncrono: se deja terminar antes de salir, con un
+  // tope de tiempo para que la app nunca se quede colgada al cerrar. Los
+  // intentos de salir durante el guardado no lo repiten; el primero vuelve a
+  // llamar a quit cuando termina (quitFlushed) y ese sí sale.
+  app.on('before-quit', (event) => {
+    quitting = true;
+    stopSuspendBlocker();
+    if (quitFlushed) return;
+    event.preventDefault();
+    if (flushStarted) return;
+    flushStarted = true;
+    const saving = farm ? farm.persist() : Promise.resolve();
+    Promise.race([saving, new Promise((resolve) => setTimeout(resolve, 1500))])
+      .catch((err) => console.error('persist failed:', err))
+      .finally(() => {
+        quitFlushed = true;
+        app.quit();
+      });
+  });
+}
+
+// En modo captura no se reclama la instancia única: una ventana abierta no
+// debe impedir que se escriba el PNG.
+if (SHOT) {
+  app.whenReady()
+    .then(boot)
+    .catch((err) => {
+      shotLog(`boot failed ${err?.stack || err}`);
+      console.error('boot failed:', err);
+      cleanupShotProfile();
+      app.exit(1);
+    });
+} else if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => safe('show', showWindow));
+  app.whenReady()
+    .then(boot)
+    .catch((err) => {
+      console.error('boot failed:', err);
+      app.quit();
+    });
+}

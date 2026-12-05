@@ -1,0 +1,400 @@
+import { EventEmitter } from 'node:events';
+import { DEFAULT_LANGUAGE, isLanguage, translate } from './i18n.mjs';
+import { createEmptyState, saveState } from './store.mjs';
+import { SteamSession } from './steam.mjs';
+import { resolveAppName } from './steamstore.mjs';
+
+export const MAX_SIMULTANEOUS = 30;
+const DEFAULT_COMMIT_EVERY_MS = 4 * 60 * 60 * 1000;
+
+export function commitEveryMs(raw = process.env.CIBERESPAI_COMMIT_MS) {
+  if (raw === undefined || raw === '') return DEFAULT_COMMIT_EVERY_MS;
+  const ms = Number(raw);
+  return Number.isFinite(ms) && ms >= 10000 ? ms : DEFAULT_COMMIT_EVERY_MS;
+}
+
+const COMMIT_EVERY_MS = commitEveryMs();
+
+export class HttpError extends Error {
+  // `code` lo traduce el renderer; `vars` rellena sus huecos ({n}, {msg}…).
+  constructor(status, message, code, vars) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.vars = vars;
+  }
+}
+
+export class Farm extends EventEmitter {
+  constructor(state = createEmptyState()) {
+    super();
+    this.state = state;
+    if (!this.state.settings) this.state.settings = {};
+    if (!isLanguage(this.state.settings.language)) this.state.settings.language = DEFAULT_LANGUAGE;
+    // Guardar cifrado es asíncrono con safeStorage: las escrituras se encadenan
+    // para que dos guardados seguidos no se pisen ni dejen media cuenta.
+    this.saving = Promise.resolve();
+    this.steam = new SteamSession();
+    this.logs = [];
+    this.startedAt = Date.now();
+    this.lastPersist = Date.now();
+    this.lastCommitAt = Date.now();
+
+    for (const game of this.state.games) {
+      game.status = 'waiting';
+      game.appid = Number(game.appid);
+      game.elapsedSeconds = Number(game.elapsedSeconds) || 0;
+      game.totalSeconds = Number(game.totalSeconds) || 0;
+      game.targetSeconds = Number(game.targetSeconds) || 0;
+    }
+
+    this.steam.on('change', () => this.onSteamChange());
+    this.steam.on('log', (event, level) => this.pushLog(event, level));
+    this.steam.on('refreshToken', (token) => this.saveRefreshToken(token));
+
+    if (COMMIT_EVERY_MS !== DEFAULT_COMMIT_EVERY_MS) {
+      this.pushLog({ key: 'log.commitEvery', vars: { ms: COMMIT_EVERY_MS } }, 'info');
+    }
+
+    setInterval(() => this.tick(), 1000);
+
+    const account = this.state.account;
+    if (account.autoConnect !== false && account.accountName && (account.password || account.refreshToken)) {
+      setTimeout(() => this.connect(), 700);
+    }
+  }
+
+  get language() {
+    return this.state.settings.language || DEFAULT_LANGUAGE;
+  }
+
+  // Las entradas llevan una clave traducible (`key` + `vars`) y el renderer
+  // las pinta en el idioma activo; `msg` queda para textos externos que Steam
+  // devuelve tal cual y no se pueden traducir.
+  pushLog(event, level = 'info') {
+    const entry = typeof event === 'string' ? { msg: event } : { ...event };
+    entry.t = Date.now();
+    entry.level = level;
+    this.logs.push(entry);
+    if (this.logs.length > 200) this.logs.shift();
+    this.emit('log', entry);
+  }
+
+  onSteamChange() {
+    if (this.steam.isOnline) {
+      for (const game of this.state.games) {
+        if (game.status === 'waiting') game.status = 'active';
+      }
+      this.syncGames();
+      this.lastCommitAt = Date.now();
+    } else if (['off', 'error', 'reconnecting'].includes(this.steam.status)) {
+      for (const game of this.state.games) {
+        if (game.status === 'active') game.status = 'waiting';
+      }
+    }
+    this.emit('state');
+  }
+
+  // El token de sesión evita repetir contraseña y código durante ~200 días.
+  saveRefreshToken(token) {
+    const value = String(token || '').trim();
+    if (!value || value === this.state.account.refreshToken) return;
+    this.state.account.refreshToken = value;
+    this.persist();
+    this.pushLog({ key: 'log.sessionSaved' }, 'ok');
+  }
+
+  connect() {
+    const account = this.state.account;
+    const hasToken = Boolean(account.refreshToken);
+    if (!hasToken && (!account.accountName || !account.password)) {
+      throw new HttpError(400, 'Faltan el usuario o la contraseña de Steam.', 'userRequired');
+    }
+    const who = account.accountName || translate(this.language, 'log.savedSession');
+    this.pushLog({ key: 'log.connecting', vars: { name: who } }, 'info');
+    this.steam.logOn({
+      accountName: account.accountName,
+      password: account.password,
+      refreshToken: account.refreshToken,
+      sharedSecret: account.sharedSecret,
+    });
+    return this.snapshot();
+  }
+
+  login({ accountName, password, sharedSecret, remember, autoConnect }) {
+    const name = String(accountName || '').trim();
+    const pass = String(password || '');
+    const sameAccount = name && name === this.state.account.accountName;
+    const savedToken = sameAccount ? this.state.account.refreshToken || '' : '';
+    if (!name) throw new HttpError(400, 'Escribe tu usuario de Steam.', 'userRequired');
+    if (!pass && !savedToken) {
+      throw new HttpError(
+        400,
+        'Escribe tu contraseña de Steam: el código del correo llega después.',
+        'passRequired',
+      );
+    }
+
+    this.state.account = {
+      accountName: name,
+      password: pass || this.state.account.password,
+      refreshToken: savedToken,
+      sharedSecret: String(sharedSecret || '').trim(),
+      remember: remember !== false,
+      autoConnect: autoConnect !== false,
+    };
+    this.persist();
+    this.pushLog({ key: 'log.accountSaved', vars: { name } }, 'info');
+    this.connect();
+    return this.snapshot();
+  }
+
+  submitGuard(code) {
+    const clean = String(code || '').trim();
+    if (!clean) {
+      throw new HttpError(400, 'Escribe el código que Steam ha enviado a tu correo.', 'codeRequired');
+    }
+    const ok = this.steam.submitGuard(clean);
+    if (!ok) throw new HttpError(400, 'Steam no está esperando ningún código ahora mismo.', 'noGuard');
+    return this.snapshot();
+  }
+
+  resendGuard() {
+    const res = this.steam.resendGuard();
+    if (!res.ok) {
+      if (res.reason === 'cooldown') {
+        throw new HttpError(429, `Espera ${res.wait} s antes de pedir otro código.`, 'resendCooldown', {
+          n: res.wait,
+        });
+      }
+      if (res.reason === 'failed') throw new HttpError(400, res.error || 'No se pudo pedir otro código.');
+      throw new HttpError(400, 'Steam no está esperando ningún código ahora mismo.', 'noGuard');
+    }
+    return this.snapshot();
+  }
+
+  setLanguage(code) {
+    if (!isLanguage(code)) throw new HttpError(400, 'Idioma no soportado.', 'languageUnsupported');
+    if (this.state.settings.language === code) return this.snapshot();
+    this.state.settings.language = code;
+    this.persist();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  logout() {
+    this.steam.logOut();
+    for (const game of this.state.games) {
+      if (game.status === 'active') game.status = 'waiting';
+    }
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  async addGame({ appid, name, targetMinutes }) {
+    const id = Number(appid);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new HttpError(400, 'El AppID no es válido.', 'badAppId');
+    }
+    const minutes = Math.max(0, Math.round(Number(targetMinutes ?? 60)));
+
+    const existing = this.state.games.find((g) => g.appid === id);
+    if (existing) {
+      existing.targetSeconds = minutes * 60;
+      if (name) existing.name = name;
+      if (existing.status === 'done') {
+        existing.elapsedSeconds = 0;
+        existing.status = this.steam.isOnline ? 'active' : 'waiting';
+      }
+      this.pushLog({ key: 'log.targetUpdated', vars: { name: existing.name, minutes } }, 'info');
+      this.persist();
+      this.syncGames();
+      this.emit('state');
+      return this.snapshot();
+    }
+
+    const pending = this.state.games.filter((g) => g.status === 'active' || g.status === 'waiting');
+    if (pending.length >= MAX_SIMULTANEOUS) {
+      throw new HttpError(
+        400,
+        `Steam admite como máximo ${MAX_SIMULTANEOUS} juegos a la vez.`,
+        'maxGames',
+        { n: MAX_SIMULTANEOUS },
+      );
+    }
+
+    const resolved = name || (await resolveAppName(id).catch(() => `App ${id}`));
+    this.state.games.push({
+      appid: id,
+      name: resolved,
+      targetSeconds: minutes * 60,
+      elapsedSeconds: 0,
+      totalSeconds: 0,
+      status: this.steam.isOnline ? 'active' : 'waiting',
+    });
+
+    this.pushLog({ key: 'log.gameAdded', vars: { name: resolved, minutes } }, 'ok');
+    this.persist();
+    this.syncGames();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  patchGame(appid, { paused, targetMinutes }) {
+    const game = this.state.games.find((g) => g.appid === Number(appid));
+    if (!game) throw new HttpError(404, 'Ese juego no está en la lista.', 'gameMissing');
+
+    if (targetMinutes !== undefined) {
+      game.targetSeconds = Math.max(0, Math.round(Number(targetMinutes)) * 60);
+      if (game.status === 'done' && game.targetSeconds > game.elapsedSeconds) {
+        game.status = this.steam.isOnline ? 'active' : 'waiting';
+      }
+    }
+
+    if (paused === true && game.status === 'active') {
+      game.status = 'paused';
+      this.pushLog({ key: 'log.gamePaused', vars: { name: game.name } }, 'info');
+    } else if (paused === false) {
+      if (game.status === 'done') game.elapsedSeconds = 0;
+      game.status = this.steam.isOnline ? 'active' : 'waiting';
+      this.pushLog({ key: 'log.gameResumed', vars: { name: game.name } }, 'info');
+    }
+
+    this.persist();
+    this.syncGames();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  removeGame(appid) {
+    const id = Number(appid);
+    const before = this.state.games.length;
+    this.state.games = this.state.games.filter((g) => g.appid !== id);
+    if (this.state.games.length === before) {
+      throw new HttpError(404, 'Ese juego no está en la lista.', 'gameMissing');
+    }
+    this.persist();
+    this.syncGames();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  stopAll() {
+    for (const game of this.state.games) {
+      if (game.status === 'active' || game.status === 'waiting') game.status = 'paused';
+    }
+    this.pushLog({ key: 'log.allPaused' }, 'info');
+    this.persist();
+    this.syncGames();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  startAll() {
+    let resumed = 0;
+    for (const game of this.state.games) {
+      if (game.status === 'paused') {
+        game.status = this.steam.isOnline ? 'active' : 'waiting';
+        resumed += 1;
+      }
+    }
+    if (resumed) this.pushLog({ key: 'log.allResumed' }, 'info');
+    if (!this.steam.isOnline && !['connecting', 'guard'].includes(this.steam.status)) {
+      try {
+        this.connect();
+      } catch {}
+    }
+    this.persist();
+    this.syncGames();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  clearDone() {
+    this.state.games = this.state.games.filter((g) => g.status !== 'done');
+    this.persist();
+    this.syncGames();
+    this.emit('state');
+    return this.snapshot();
+  }
+
+  tick() {
+    for (const game of this.state.games) {
+      if (game.status !== 'active') continue;
+      game.elapsedSeconds += 1;
+      game.totalSeconds += 1;
+      if (game.targetSeconds > 0 && game.elapsedSeconds >= game.targetSeconds) {
+        game.status = 'done';
+        this.pushLog(
+          { key: 'log.gameDone', vars: { name: game.name, minutes: game.targetSeconds / 60 } },
+          'ok',
+        );
+      }
+    }
+    this.syncGames();
+    if (this.steam.isOnline && Date.now() - this.lastCommitAt > COMMIT_EVERY_MS) {
+      this.lastCommitAt = Date.now();
+      this.steam.commit();
+    }
+    if (Date.now() - this.lastPersist > 15000) this.persist();
+    this.emit('state');
+  }
+
+  syncGames() {
+    const active = this.state.games.filter((g) => g.status === 'active').map((g) => g.appid);
+    this.steam.setGames(active);
+  }
+
+  persist() {
+    this.lastPersist = Date.now();
+    this.saving = this.saving
+      .then(() => saveState(this.state))
+      .catch((err) => this.pushLog({ key: 'err.save', vars: { msg: err.message } }, 'error'));
+    return this.saving;
+  }
+
+  snapshot() {
+    const games = this.state.games.map((game) => ({
+      appid: game.appid,
+      name: game.name,
+      status: game.status,
+      targetSeconds: game.targetSeconds,
+      elapsedSeconds: game.elapsedSeconds,
+      totalSeconds: game.totalSeconds,
+      remainingSeconds: game.targetSeconds > 0 ? Math.max(0, game.targetSeconds - game.elapsedSeconds) : null,
+      progress:
+        game.targetSeconds > 0 ? Math.min(1, game.elapsedSeconds / game.targetSeconds) : null,
+    }));
+
+    return {
+      version: '1.0.0',
+      uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
+      language: this.state.settings.language,
+      account: {
+        accountName: this.state.account.accountName || '',
+        hasSavedPassword: Boolean(this.state.account.password),
+        remember: Boolean(this.state.account.remember),
+        sharedSecret: Boolean(this.state.account.sharedSecret),
+        hasRefreshToken: Boolean(this.state.account.refreshToken),
+        status: this.steam.status,
+        guardDomain: this.steam.guardDomain,
+        guardEmail: this.steam.emailCodeRequested,
+        guardWrong: this.steam.guardWrong,
+        guardResendIn: this.steam.resendWaitSeconds,
+        error: this.steam.error,
+        errorKey: this.steam.errorKey,
+        persona: this.steam.persona,
+      },
+      totals: {
+        games: games.length,
+        active: games.filter((g) => g.status === 'active').length,
+        done: games.filter((g) => g.status === 'done').length,
+        sessionSeconds: games.reduce((acc, g) => acc + g.elapsedSeconds, 0),
+        allTimeSeconds: games.reduce((acc, g) => acc + (g.totalSeconds || 0), 0),
+      },
+      games,
+      logs: this.logs.slice(-80),
+      maxSimultaneous: MAX_SIMULTANEOUS,
+    };
+  }
+}

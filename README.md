@@ -1,0 +1,168 @@
+<div align="center">
+
+<img src="renderer/icon.png" width="76" alt="Ciberespai" />
+
+# Ciberespai
+
+**A local Steam hours engine for Windows.**  
+Add games, choose a target, and let the engine report them as running — no servers, no cloud, no telemetry.
+
+[Español](README.es.md) · [Screenshots](#screenshots) · [Install](#install) · [Development](#development) · [Architecture](docs/ARCHITECTURE.md)
+
+![License](https://img.shields.io/badge/license-MIT-5fe3ff)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-3b82f6)
+![Electron](https://img.shields.io/badge/electron-45-a78bfa)
+![Languages](https://img.shields.io/badge/languages-5-34d399)
+
+</div>
+
+> [!WARNING]
+> Automating playtime goes against the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) and can get an account limited. Use it on your own accounts and at your own risk. Ciberespai is not affiliated with, endorsed by, or supported by Valve.
+
+## Why
+
+Steam counts playtime in batches while a session reports games as running. Ciberespai keeps that session on **your** machine, with a small dashboard around it:
+
+- **Local only.** No intermediate servers, no open ports, no analytics.
+- **Yours.** Credentials are stored encrypted with Windows DPAPI and never leave the computer.
+- **Quiet.** Lives in the tray, can start with Windows, and has a windowless mode for a server.
+- **Honest.** Every limit is visible in the UI: 30 games per session, per-game targets, cooldowns.
+
+## Features
+
+- **Game queue** — search the Steam store or paste an AppID; up to 30 games reported at once.
+- **Per-game targets** — 30 min to 24 h, or unlimited. The engine stops a game by itself when it reaches the goal.
+- **Pause, resume, restart** — from the card, or pause everything with one button.
+- **Steam sign-in** — email Steam Guard code, mobile authenticator code, or an optional shared secret for automatic 2FA.
+- **Remembered session** — Steam's refresh token avoids asking for the code again for months.
+- **Auto-reconnect** — if Steam drops the session, the engine links again and keeps the queue.
+- **Two ways to run** — desktop app with tray and autostart, or headless for a server.
+- **5 languages** — Español, English, Português, Français, Deutsch. The interface, history log and tray follow the chosen language.
+- **Window memory** — size, position and maximized state are restored, clamped to the current display.
+- **No framework** — plain HTML, CSS and JavaScript in the renderer.
+
+## Screenshots
+
+| Panel | Farm | Add game |
+| --- | --- | --- |
+| ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![Add game](docs/screenshots/modal.png) |
+
+<sub>Captured from a clean profile (`--shot`) with no account for privacy.</sub>
+
+## Install
+
+**Windows 10/11 (x64).** Download `Ciberespai-win64.zip` from the [Releases](../../releases) page, extract it anywhere and run `Ciberespai.exe`.
+
+1. Open **Cuenta** and sign in with your Steam username and password.
+2. Steam emails a verification code; type it in the guard block that appears.
+3. Go to **Farm**, add a game, pick a duration, done.
+
+The build is unsigned. Windows SmartScreen, or Smart App Control on recent installs, may warn or block it: use *More info → Run anyway*, or allow the file in Windows Security. If Smart App Control is enforcing and refuses to run it, the app cannot start until the policy allows it.
+
+Everything is stored in `%APPDATA%\Ciberespai`. Deleting that folder resets the app (including the saved account).
+
+## Development
+
+Requirements: **Windows** and **Bun** ≥ 1.1. Node.js is not needed; Electron is a dev dependency.
+
+```bash
+bun install
+bun run start        # launch the app from source
+bun run check        # static checks: syntax + translation tables
+```
+
+| Command | What it does |
+| --- | --- |
+| `bun run start` | Runs Electron against `electron/main.mjs`. |
+| `bun run headless` | Runs the engine without a window (`src/headless.mjs`). |
+| `bun run check` | Verifies syntax of every module and all 5 language tables. |
+| `bun run dist` | Builds `release/win-unpacked` and finalizes the executable. |
+| `bun run dist:nsis` | Builds the NSIS installer. |
+| `bun run icons` | Regenerates the icon set from the emblem script. |
+
+To produce the portable zip after `bun run dist`:
+
+```bash
+cd release/win-unpacked
+tar -a -c -f ../../Ciberespai-win64.zip *
+```
+
+## Headless mode
+
+For an always-on machine, Ciberespai can farm without a window, tray or desktop session:
+
+```bat
+scripts\start-headless.cmd    :: starts the engine
+scripts\status-headless.cmd   :: prints the PID and the last log lines
+scripts\stop-headless.cmd     :: stops it using headless.lock
+```
+
+The first headless start needs an account. Either open the app once on that Windows user, or pass credentials through the environment:
+
+| Variable | Purpose |
+| --- | --- |
+| `CIBERESPAI_ACCOUNT` | Steam username for the first login. |
+| `CIBERESPAI_PASSWORD` | Password for the first login (encrypted afterwards). |
+| `CIBERESPAI_SHARED_SECRET` | Optional Steam Guard shared secret for automatic 2FA. |
+| `CIBERESPAI_USER_DATA` | Profile folder (default `%APPDATA%\Ciberespai`). |
+| `CIBERESPAI_DATA_DIR` | Data folder (default `<profile>\data`). |
+| `CIBERESPAI_LOG` | Log file read by `status-headless.cmd`. |
+
+## Configuration and flags
+
+| Variable / flag | Effect |
+| --- | --- |
+| `CIBERESPAI_COMMIT_MS` | Reconnect/commit interval in ms (minimum 10000, default 4 h). |
+| `--tray` | Starts hidden in the tray. |
+| `--no-tray` / `CIBERESPAI_NO_TRAY=1` | Development only: forces a tray failure to test the minimize fallback. |
+| `--shot=<file.png>` | Captures the window to a PNG and exits. Uses a throwaway profile. |
+| `--shot-view=<tab>` | Opens a tab (`panel`, `farm`, `historial`, `cuenta`, `acerca`). |
+| `--shot-modal=<id>` | Clicks an element before capturing (for example `add-game`). |
+| `--shot-guard` | Shows the Steam Guard block. |
+| `--shot-lang=<code>` | Switches the language before capturing. |
+
+`--shot` never reads or writes your real data: it runs on a temporary profile under `%TEMP%` and deletes it on exit.
+
+## Data and privacy
+
+| Path | Contents |
+| --- | --- |
+| `%APPDATA%\Ciberespai\data\state.json` | Account name and settings; secrets encrypted with DPAPI (`enc:v1:`). |
+| `%APPDATA%\Ciberespai\data\window.json` | Window size, position and maximized state. |
+| `%APPDATA%\Ciberespai\headless.lock` | PID of the headless instance. |
+
+- Passwords, refresh tokens and shared secrets are encrypted with AES-256-GCM using the key that Electron keeps in `Local State`, wrapped by Windows DPAPI for the current user.
+- There is no telemetry, no crash reporting and no update check.
+- Outbound traffic is limited to Steam (game session) and `store.steampowered.com` (game search and names).
+- The renderer has no Node access: `contextIsolation` is on, `nodeIntegration` is off, and everything goes through a small preload bridge.
+
+## Languages
+
+The UI ships with `es`, `en`, `pt`, `fr` and `de`. Every string lives in `src/i18n.mjs`; the renderer receives the tables over IPC. To add a language, copy a table, translate the values, add it to `LANGUAGES` and `DICTIONARIES`, and run `bun run check` — it fails if a key is missing or unused.
+
+## Project structure
+
+```
+electron/        main process (window, tray, IPC, autostart, captures)
+  main.mjs
+  preload.cjs
+renderer/        plain HTML + CSS + JS interface
+src/             engine
+  farm.mjs       queue, timers, snapshots, history
+  steam.mjs      Steam session, Guard flow, reconnect, commits
+  store.mjs      state.json persistence and secret handling
+  oscrypt.mjs    DPAPI cipher for headless mode
+  i18n.mjs       five translation tables and formatters
+  steamstore.mjs Steam store search and AppID names
+  headless.mjs   windowless entry point
+scripts/         release finalization, icons, checks, .cmd helpers
+docs/            architecture notes and screenshots
+```
+
+## Contributing
+
+Issues and pull requests are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first. Security reports go through [SECURITY.md](SECURITY.md); please never paste credentials or session tokens in an issue.
+
+## License
+
+[MIT](LICENSE) © 2026 Ciberespai Team. Steam and Steam Guard are trademarks of Valve Corporation.

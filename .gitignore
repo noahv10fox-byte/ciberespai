@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# local app data and secrets
+data/
+.env
+.env.*
+
+# build output
+release/
+release-tmp/
+*.zip
+*.log
+
+# Windows / macOS noise
+nul
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# editors
+.vscode/
+.idea/

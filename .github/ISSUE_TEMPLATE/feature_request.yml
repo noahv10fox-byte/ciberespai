@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest an improvement for Ciberespai.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: Describe the situation, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: How would you like it to work?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: This keeps the app local (no servers, accounts or telemetry) and does not require new runtime dependencies.
+          required: true
+        - label: I understand that changes to the visual identity need to be discussed before a pull request.
+          required: true
