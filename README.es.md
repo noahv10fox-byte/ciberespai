@@ -19,6 +19,12 @@ Añade juegos, elige un objetivo y deja que el motor los reporte como en ejecuci
 > [!WARNING]
 > Automatizar horas va contra el [Acuerdo de Suscriptor de Steam](https://store.steampowered.com/subscriber_agreement/) y puede acarrear limitaciones en la cuenta. Úsalo con tus cuentas y bajo tu responsabilidad. Ciberespai no está afiliado, respaldado ni soportado por Valve.
 
+## Demo
+
+<video src="https://raw.githubusercontent.com/noahv10fox-byte/ciberespai/main/docs/showcase.mp4" controls muted loop playsinline width="100%"></video>
+
+<sub>Recorrido de 36 segundos a 1440p/60 fps: panel, farm, pausa y reanudación, búsqueda real en la tienda de Steam, historial, cuenta, acerca y los cinco idiomas — grabado con un perfil de demo desechable. [Descargar el MP4](docs/showcase.mp4).</sub>
+
 ## Por qué
 
 Steam apunta las horas por lotes mientras una sesión reporta juegos en ejecución. Ciberespai mantiene esa sesión en **tu** equipo, con un panel alrededor:

@@ -19,6 +19,12 @@ Add games, choose a target, and let the engine report them as running — no ser
 > [!WARNING]
 > Automating playtime goes against the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) and can get an account limited. Use it on your own accounts and at your own risk. Ciberespai is not affiliated with, endorsed by, or supported by Valve.
 
+## Demo
+
+<video src="https://raw.githubusercontent.com/noahv10fox-byte/ciberespai/main/docs/showcase.mp4" controls muted loop playsinline width="100%"></video>
+
+<sub>36-second tour at 1440p/60 fps: panel, farm, pause and resume, a live Steam store search, history, account, about and the five languages — recorded with a throwaway demo profile. [Download the MP4](docs/showcase.mp4).</sub>
+
 ## Why
 
 Steam counts playtime in batches while a session reports games as running. Ciberespai keeps that session on **your** machine, with a small dashboard around it:
