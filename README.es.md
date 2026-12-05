@@ -139,6 +139,7 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 | --- | --- |
 | `%APPDATA%\Ciberespai\data\state.json` | Nombre de cuenta y ajustes; los secretos van cifrados con DPAPI (`enc:v1:`). |
 | `%APPDATA%\Ciberespai\data\window.json` | Tamaño, posición y maximizado de la ventana. |
+| `%APPDATA%\Ciberespai\data\history.jsonl` | Objetivos completados, guardados en local y exportables a CSV. |
 | `%APPDATA%\Ciberespai\headless.lock` | PID de la instancia sin ventana. |
 
 - Contraseña, refresh token y shared secret se cifran con AES-256-GCM usando la clave que Electron guarda en `Local State`, envuelta con DPAPI del usuario actual.

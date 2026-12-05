@@ -139,6 +139,7 @@ The first headless start needs an account. Either open the app once on that Wind
 | --- | --- |
 | `%APPDATA%\Ciberespai\data\state.json` | Account name and settings; secrets encrypted with DPAPI (`enc:v1:`). |
 | `%APPDATA%\Ciberespai\data\window.json` | Window size, position and maximized state. |
+| `%APPDATA%\Ciberespai\data\history.jsonl` | Completed targets, kept locally and exported to CSV on demand. |
 | `%APPDATA%\Ciberespai\headless.lock` | PID of the headless instance. |
 
 - Passwords, refresh tokens and shared secrets are encrypted with AES-256-GCM using the key that Electron keeps in `Local State`, wrapped by Windows DPAPI for the current user.
