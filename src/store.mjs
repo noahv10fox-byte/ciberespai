@@ -63,14 +63,24 @@ function storedSecrets() {
 
 // Si no hay un valor nuevo, se conserva el que ya estaba guardado: nunca se
 // borra un secreto por el hecho de no haber podido descifrarlo en esta sesión.
+// Si hay un secreto nuevo y el cifrado no está disponible (o falla), se aborta
+// el guardado: fail-closed, nunca se escribe una contraseña o un token en claro.
 async function encodeSecret(value, previous, available) {
   const text = typeof value === 'string' ? value : '';
   if (!text) return typeof previous === 'string' ? previous : '';
-  if (!available) return text;
+  if (!available) {
+    throw Object.assign(
+      new Error('El cifrado del sistema no está disponible; no se guardarán secretos en texto plano.'),
+      { code: 'secretStorageUnavailable' },
+    );
+  }
   try {
     return SECRET_PREFIX + (await cipher.encrypt(text));
   } catch {
-    return text;
+    throw Object.assign(
+      new Error('No se pudieron cifrar los secretos; no se ha guardado nada.'),
+      { code: 'secretEncryptionFailed' },
+    );
   }
 }
 

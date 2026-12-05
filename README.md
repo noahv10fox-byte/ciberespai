@@ -75,6 +75,7 @@ Requirements: **Windows** and **Bun** ≥ 1.1. Node.js is not needed; Electron i
 bun install
 bun run start        # launch the app from source
 bun run check        # static checks: syntax + translation tables
+bun run test         # unit tests: secret storage and language tables
 ```
 
 | Command | What it does |
@@ -82,6 +83,7 @@ bun run check        # static checks: syntax + translation tables
 | `bun run start` | Runs Electron against `electron/main.mjs`. |
 | `bun run headless` | Runs the engine without a window (`src/headless.mjs`). |
 | `bun run check` | Verifies syntax of every module and all 5 language tables. |
+| `bun run test` | Runs the unit tests with Bun's test runner. |
 | `bun run dist` | Builds `release/win-unpacked` and finalizes the executable. |
 | `bun run dist:nsis` | Builds the NSIS installer. |
 | `bun run icons` | Regenerates the icon set from the emblem script. |
@@ -141,7 +143,7 @@ The first headless start needs an account. Either open the app once on that Wind
 - Passwords, refresh tokens and shared secrets are encrypted with AES-256-GCM using the key that Electron keeps in `Local State`, wrapped by Windows DPAPI for the current user.
 - There is no telemetry, no crash reporting and no update check.
 - Outbound traffic is limited to Steam (game session) and `store.steampowered.com` (game search and names).
-- The renderer has no Node access: `contextIsolation` is on, `nodeIntegration` is off, and everything goes through a small preload bridge.
+- The renderer has no Node access: `contextIsolation` is on, `nodeIntegration` is off, the sandbox is enabled, and everything goes through a small preload bridge. External links are limited to HTTPS on known hosts.
 
 ## Languages
 

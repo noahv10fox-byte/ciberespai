@@ -237,6 +237,28 @@ function persistWindowState() {
   } catch {}
 }
 
+// Enlaces externos permitidos: solo HTTPS y hosts conocidos. Cualquier otra
+// URL se descarta en vez de entregarla al navegador del sistema.
+const EXTERNAL_HOSTS = new Set([
+  'help.steampowered.com',
+  'store.steampowered.com',
+  'steamcommunity.com',
+  'github.com',
+  'www.github.com',
+]);
+
+function openExternalSafe(raw) {
+  try {
+    const target = new URL(String(raw));
+    if (target.protocol !== 'https:') return false;
+    if (!EXTERNAL_HOSTS.has(target.hostname.toLowerCase())) return false;
+    shell.openExternal(target.toString()).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function createWindow() {
   // En modo captura se ignora y no se guarda la geometría: las capturas salen
   // siempre del mismo tamaño y sin tocar los datos del usuario.
@@ -257,14 +279,23 @@ function createWindow() {
       preload: join(import.meta.dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
 
   win.loadFile(join(ROOT, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openExternalSafe(url);
     return { action: 'deny' };
+  });
+
+  // La app no navega fuera de su propio documento: cualquier intento se corta
+  // y, como mucho, se abre en el navegador si el host está permitido.
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url === win.webContents.getURL()) return;
+    event.preventDefault();
+    openExternalSafe(url);
   });
 
   if (!TEMP_PROFILE) {
@@ -344,7 +375,7 @@ function createWindow() {
       }
     };
 
-    shotLog(`shot requested path=${SHOT_ABS} profile=${SHOT_PROFILE} argv=${JSON.stringify(process.argv)}`);
+    shotLog(`shot requested path=${SHOT_ABS} profile=${TEMP_PROFILE_DIR} argv=${JSON.stringify(process.argv)}`);
     win.once('ready-to-show', () => {
       shotLog('ready-to-show');
       try {

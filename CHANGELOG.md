@@ -4,10 +4,24 @@ All notable changes to Ciberespai are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-12-05
+
 ### Added
 
-- English and Spanish documentation, MIT licence, contribution and security guides, issue templates and CI checks.
-- `--shot-demo` and refreshed screenshots (panel, farm, history) captured in English from a throwaway demo profile.
+- Unit tests for secret storage and language tables, run with `bun test` in CI.
+
+### Changed
+
+- `--demo` reuses the throwaway screenshot profile and demo data but keeps the window open, for recording the showcase without touching real Steam state.
+
+### Fixed
+
+- Steam store search thumbnails now load: the CSP allows the `shared.akamai.steamstatic.com` and `shared.fastly.steamstatic.com` hosts returned by the store.
+
+### Security
+
+- Secret storage now fails closed: if DPAPI/safeStorage is unavailable or encryption throws, nothing is written instead of falling back to plaintext.
+- Renderer sandbox enabled, external links restricted to HTTPS on known hosts, and navigation outside the app document blocked.
 
 ## [1.0.0] — 2026-12-05
 

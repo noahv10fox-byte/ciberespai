@@ -154,7 +154,7 @@ const es = {
   'about.creditsDev': 'Dev by 15 yrs old student.',
   'about.data': 'Datos',
 
-  'footer.left': 'v1.0 · motor local',
+  'footer.left': 'v1.0.1 · motor local',
   'footer.right': 'Dev by 15 yrs old student.',
 
   'modal.title': 'AÑADIR JUEGO',
@@ -381,7 +381,7 @@ const en = {
   'about.creditsDev': 'Dev by 15 yrs old student.',
   'about.data': 'Data',
 
-  'footer.left': 'v1.0 · local engine',
+  'footer.left': 'v1.0.1 · local engine',
   'footer.right': 'Dev by 15 yrs old student.',
 
   'modal.title': 'ADD GAME',
@@ -608,7 +608,7 @@ const pt = {
   'about.creditsDev': 'Dev by 15 yrs old student.',
   'about.data': 'Dados',
 
-  'footer.left': 'v1.0 · motor local',
+  'footer.left': 'v1.0.1 · motor local',
   'footer.right': 'Dev by 15 yrs old student.',
 
   'modal.title': 'ADICIONAR JOGO',
@@ -835,7 +835,7 @@ const fr = {
   'about.creditsDev': 'Dev by 15 yrs old student.',
   'about.data': 'Données',
 
-  'footer.left': 'v1.0 · moteur local',
+  'footer.left': 'v1.0.1 · moteur local',
   'footer.right': 'Dev by 15 yrs old student.',
 
   'modal.title': 'AJOUTER UN JEU',
@@ -1062,7 +1062,7 @@ const de = {
   'about.creditsDev': 'Dev by 15 yrs old student.',
   'about.data': 'Daten',
 
-  'footer.left': 'v1.0 · lokale Engine',
+  'footer.left': 'v1.0.1 · lokale Engine',
   'footer.right': 'Dev by 15 yrs old student.',
 
   'modal.title': 'SPIEL HINZUFÜGEN',

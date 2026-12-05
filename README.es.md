@@ -75,6 +75,7 @@ Requisitos: **Windows** y **Bun** ≥ 1.1. No hace falta Node.js; Electron es de
 bun install
 bun run start        # abre la app desde el código
 bun run check        # comprobaciones estáticas: sintaxis y textos
+bun run test         # tests unitarios: secretos y tablas de idioma
 ```
 
 | Comando | Qué hace |
@@ -82,6 +83,7 @@ bun run check        # comprobaciones estáticas: sintaxis y textos
 | `bun run start` | Ejecuta Electron con `electron/main.mjs`. |
 | `bun run headless` | Ejecuta el motor sin ventana (`src/headless.mjs`). |
 | `bun run check` | Comprueba la sintaxis de cada módulo y las 5 tablas de idioma. |
+| `bun run test` | Ejecuta los tests unitarios con el runner de Bun. |
 | `bun run dist` | Genera `release/win-unpacked` y finaliza el ejecutable. |
 | `bun run dist:nsis` | Genera el instalador NSIS. |
 | `bun run icons` | Regenera los iconos desde el script del emblema. |
@@ -141,7 +143,7 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 - Contraseña, refresh token y shared secret se cifran con AES-256-GCM usando la clave que Electron guarda en `Local State`, envuelta con DPAPI del usuario actual.
 - No hay telemetría, ni informes de fallos, ni comprobación de actualizaciones.
 - El tráfico saliente se limita a Steam (sesión de juego) y a `store.steampowered.com` (búsqueda de juegos y nombres).
-- El renderer no tiene acceso a Node: `contextIsolation` activo, `nodeIntegration` desactivado y todo pasa por un preload pequeño.
+- El renderer no tiene acceso a Node: `contextIsolation` activo, `nodeIntegration` desactivado, sandbox activado y todo pasa por un preload pequeño. Los enlaces externos se limitan a HTTPS en hosts conocidos.
 
 ## Idiomas
 

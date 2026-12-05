@@ -1,7 +1,7 @@
 {
   "name": "ciberespai",
   "productName": "Ciberespai",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Ciberespai · motor local de horas para Steam",
@@ -28,6 +28,7 @@
     "start": "electron .",
     "headless": "bun src/headless.mjs",
     "check": "bun scripts/check.mjs",
+    "test": "bun test",
     "icons": "electron scripts/make-icons.mjs",
     "dist": "electron-builder --win dir && bun scripts/finalize-release.mjs",
     "dist:nsis": "electron-builder --win nsis"

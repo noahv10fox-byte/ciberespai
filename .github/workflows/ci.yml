@@ -24,3 +24,6 @@ jobs:
 
       - name: Syntax and translation tables
         run: bun run check
+
+      - name: Unit tests
+        run: bun test

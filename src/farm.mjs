@@ -367,7 +367,7 @@ export class Farm extends EventEmitter {
     }));
 
     return {
-      version: '1.0.0',
+      version: '1.0.1',
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
       language: this.state.settings.language,
       account: {
