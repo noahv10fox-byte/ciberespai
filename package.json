@@ -30,7 +30,7 @@
     "check": "bun scripts/check.mjs",
     "test": "bun test",
     "icons": "electron scripts/make-icons.mjs",
-    "dist": "electron-builder --win dir && bun scripts/finalize-release.mjs",
+    "dist": "electron-builder --win dir --publish never && bun scripts/finalize-release.mjs",
     "dist:nsis": "electron-builder --win nsis"
   },
   "build": {
