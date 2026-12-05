@@ -42,14 +42,20 @@ import { searchApps } from '../src/steamstore.mjs';
   // Datos de ejemplo para las capturas del README. Solo puede activarse junto a
   // `--shot`, así que nunca escribe en el perfil real.
   const SHOT_DEMO = Boolean(SHOT) && (process.argv.includes('--shot-demo') || process.env.CIBERESPAI_SHOT_DEMO === '1');
+  // `--demo` reutiliza el perfil desechable y los datos de ejemplo, pero deja la
+  // ventana abierta: sirve para grabar un showcase con la app real sin tocar los
+  // datos ni la sesión de Steam del equipo.
+  const DEMO = !SHOT && (process.argv.includes('--demo') || process.env.CIBERESPAI_DEMO === '1');
+  const SEED_DEMO = SHOT_DEMO || DEMO;
+  const TEMP_PROFILE = Boolean(SHOT || DEMO);
   const START_HIDDEN = process.argv.includes('--tray');
   const PORTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR || '';
 
   // En modo captura, todo el perfil (datos, caché de Chromium, ajustes) vive en
   // una carpeta temporal desechable: una captura no puede leer ni escribir las
   // credenciales de Steam ni el estado real guardados en este equipo.
-  const SHOT_PROFILE = SHOT ? mkdtempSync(join(tmpdir(), 'ciberespai-shot-')) : '';
-  if (SHOT_PROFILE) app.setPath('userData', SHOT_PROFILE);
+  const TEMP_PROFILE_DIR = TEMP_PROFILE ? mkdtempSync(join(tmpdir(), 'ciberespai-shot-')) : '';
+  if (TEMP_PROFILE_DIR) app.setPath('userData', TEMP_PROFILE_DIR);
   const DATA_DIR = initStore(join(app.getPath('userData'), 'data'), secretCipher());
 
 migrateLegacyState();
@@ -97,7 +103,7 @@ function safe(label, fn) {
 function migrateLegacyState() {
   // El perfil de captura estrena carpeta: no debe heredar el state.json real
   // (con la cuenta y los secretos del equipo que hace las capturas).
-  if (SHOT) return;
+  if (TEMP_PROFILE) return;
   try {
     const target = join(DATA_DIR, 'state.json');
     if (existsSync(target)) return;
@@ -170,10 +176,10 @@ function seedShotDemoSession() {
 
 // La carpeta temporal de la captura se borra al terminar, con la imagen ya escrita.
 function cleanupShotProfile() {
-  if (!SHOT_PROFILE) return;
-  shotLog(`profile cleanup ${SHOT_PROFILE}`);
+  if (!TEMP_PROFILE_DIR) return;
+  shotLog(`profile cleanup ${TEMP_PROFILE_DIR}`);
   try {
-    rmSync(SHOT_PROFILE, { recursive: true, force: true });
+    rmSync(TEMP_PROFILE_DIR, { recursive: true, force: true });
   } catch {}
 }
 
@@ -221,7 +227,7 @@ function restoredWindowState() {
 }
 
 function persistWindowState() {
-  if (SHOT || !win || win.isDestroyed()) return;
+  if (TEMP_PROFILE || !win || win.isDestroyed()) return;
   try {
     // getNormalBounds() da el tamaño restaurado incluso minimizada o maximizada.
     // El maximizado sale del estado recordado por eventos: al minimizar, Windows
@@ -234,7 +240,7 @@ function persistWindowState() {
 function createWindow() {
   // En modo captura se ignora y no se guarda la geometría: las capturas salen
   // siempre del mismo tamaño y sin tocar los datos del usuario.
-  const geometry = SHOT ? { bounds: null, maximized: false } : restoredWindowState();
+  const geometry = TEMP_PROFILE ? { bounds: null, maximized: false } : restoredWindowState();
   const bounds = geometry.bounds;
   win = new BrowserWindow({
     ...(bounds
@@ -261,7 +267,7 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  if (!SHOT) {
+  if (!TEMP_PROFILE) {
     winMaximized = geometry.maximized;
     if (winMaximized) win.maximize();
     let saveTimer = null;
@@ -469,7 +475,7 @@ function updateSuspendBlocker(active) {
 // Arranca con la sesión de Windows ya en la bandeja. setLoginItemSettings es
 // idempotente: reescribe la entrada con la ruta actual de la app.
 function enableAutoStart() {
-  if (!app.isPackaged || SHOT) return;
+  if (!app.isPackaged || TEMP_PROFILE) return;
   safe('autostart', () =>
     app.setLoginItemSettings({
       openAtLogin: true,
@@ -553,13 +559,16 @@ async function boot() {
   nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(null);
 
-  if (SHOT_DEMO) seedShotDemoState();
+  if (SEED_DEMO) seedShotDemoState();
   farm = new Farm(await loadState());
-  if (SHOT_DEMO) seedShotDemoSession();
+  if (SEED_DEMO) seedShotDemoSession();
   registerIpc();
-  createTray();
+  // La demo no debe dejar un icono en la bandeja del usuario: solo ventana.
+  if (!DEMO) createTray();
   if (!START_HIDDEN || !hasTray()) createWindow();
+  if (DEMO && win) win.once('ready-to-show', () => safe('showInactive', () => win.showInactive()));
   enableAutoStart();
+  if (TEMP_PROFILE) app.on('quit', cleanupShotProfile);
 
   app.on('activate', showWindow);
 
@@ -591,7 +600,7 @@ async function boot() {
 
 // En modo captura no se reclama la instancia única: una ventana abierta no
 // debe impedir que se escriba el PNG.
-if (SHOT) {
+if (SHOT || DEMO) {
   app.whenReady()
     .then(boot)
     .catch((err) => {
