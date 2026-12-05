@@ -1,4 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const SECRET_PREFIX = 'enc:v1:';
@@ -48,17 +59,58 @@ function isEncrypted(value) {
   return typeof value === 'string' && value.startsWith(SECRET_PREFIX);
 }
 
-function storedSecrets() {
+// El estado se escribe primero en un temporal y se sustituye con rename: una
+// interrupción a mitad de escritura no puede dejar state.json truncado. Antes
+// de sustituir se conserva la versión anterior como state.json.bak.
+function writeStateFile(text) {
+  const tmp = `${stateFile}.tmp`;
+  const bak = `${stateFile}.bak`;
+  const fd = openSync(tmp, 'w');
   try {
-    const raw = JSON.parse(readFileSync(stateFile, 'utf8'));
-    return {
-      password: raw?.account?.password,
-      refreshToken: raw?.account?.refreshToken,
-      sharedSecret: raw?.account?.sharedSecret,
-    };
-  } catch {
-    return {};
+    writeSync(fd, text, 0, 'utf8');
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
   }
+  if (existsSync(stateFile)) {
+    try {
+      copyFileSync(stateFile, bak);
+    } catch {
+      // La copia es una red de seguridad: si falla, el guardado principal sigue.
+    }
+  }
+  try {
+    renameSync(tmp, stateFile);
+  } catch (err) {
+    // Windows puede bloquear el destino un instante (antivirus, indexador).
+    try {
+      renameSync(tmp, stateFile);
+    } catch {
+      try {
+        rmSync(tmp, { force: true });
+      } catch {}
+      throw err;
+    }
+  }
+}
+
+// Si el archivo principal no parsea, se intenta la copia de respaldo.
+function readStateObject() {
+  for (const path of [stateFile, `${stateFile}.bak`]) {
+    try {
+      return JSON.parse(readFileSync(path, 'utf8'));
+    } catch {}
+  }
+  return null;
+}
+
+function storedSecrets() {
+  const raw = readStateObject();
+  return {
+    password: raw?.account?.password,
+    refreshToken: raw?.account?.refreshToken,
+    sharedSecret: raw?.account?.sharedSecret,
+  };
 }
 
 // Si no hay un valor nuevo, se conserva el que ya estaba guardado: nunca se
@@ -101,8 +153,8 @@ export function getDataDir() {
 
 export async function loadState() {
   try {
-    if (!existsSync(stateFile)) return createEmptyState();
-    const raw = JSON.parse(readFileSync(stateFile, 'utf8'));
+    const raw = readStateObject();
+    if (!raw) return createEmptyState();
     const stored = raw.account || {};
     const [password, refreshToken, sharedSecret] = await Promise.all([
       decodeSecret(stored.password),
@@ -130,14 +182,17 @@ export async function loadState() {
 
 export async function saveState(state) {
   mkdirSync(dataDir, { recursive: true });
-  const previous = storedSecrets();
+  // Sin «recordar» los secretos viven solo en memoria: se escriben vacíos para
+  // que un cierre o un guardado periódico no los deje en disco.
+  const keepSecrets = state.account.remember !== false;
+  const previous = keepSecrets ? storedSecrets() : {};
   // Una sola consulta de disponibilidad por guardado: encodeSecret se llama
   // una vez por secreto y no hace falta preguntar tres veces.
   const available = await encryptionAvailable();
   const [password, refreshToken, sharedSecret] = await Promise.all([
-    encodeSecret(state.account.password, previous.password, available),
-    encodeSecret(state.account.refreshToken, previous.refreshToken, available),
-    encodeSecret(state.account.sharedSecret, previous.sharedSecret, available),
+    encodeSecret(keepSecrets ? state.account.password : '', previous.password, available),
+    encodeSecret(keepSecrets ? state.account.refreshToken : '', previous.refreshToken, available),
+    encodeSecret(keepSecrets ? state.account.sharedSecret : '', previous.sharedSecret, available),
   ]);
   const payload = {
     account: { ...state.account, password, refreshToken, sharedSecret },
@@ -150,5 +205,5 @@ export async function saveState(state) {
       totalSeconds: g.totalSeconds || 0,
     })),
   };
-  writeFileSync(stateFile, JSON.stringify(payload, null, 2), 'utf8');
+  writeStateFile(JSON.stringify(payload, null, 2));
 }

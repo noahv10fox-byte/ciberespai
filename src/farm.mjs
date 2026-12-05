@@ -15,6 +15,30 @@ export function commitEveryMs(raw = process.env.CIBERESPAI_COMMIT_MS) {
 }
 
 const COMMIT_EVERY_MS = commitEveryMs();
+export const MIN_TARGET_MINUTES = 30;
+export const MAX_TARGET_MINUTES = 24 * 60;
+
+// La interfaz ya limita los objetivos, pero el motor no debe fiarse: cualquier
+// valor que llegue por IPC se valida aquí antes de tocar el estado.
+export function parseTargetMinutes(value, fallback = 60) {
+  const raw = value === undefined || value === null || value === '' ? fallback : Number(value);
+  const minutes = Math.round(raw);
+  if (
+    !Number.isFinite(raw) ||
+    (minutes !== 0 && (minutes < MIN_TARGET_MINUTES || minutes > MAX_TARGET_MINUTES))
+  ) {
+    throw new HttpError(400, 'El objetivo no es válido.', 'badTarget', {
+      min: MIN_TARGET_MINUTES,
+      max: MAX_TARGET_MINUTES,
+    });
+  }
+  return minutes;
+}
+
+function nonNegativeSeconds(value) {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : 0;
+}
 
 export class HttpError extends Error {
   // `code` lo traduce el renderer; `vars` rellena sus huecos ({n}, {msg}…).
@@ -44,9 +68,9 @@ export class Farm extends EventEmitter {
     for (const game of this.state.games) {
       game.status = 'waiting';
       game.appid = Number(game.appid);
-      game.elapsedSeconds = Number(game.elapsedSeconds) || 0;
-      game.totalSeconds = Number(game.totalSeconds) || 0;
-      game.targetSeconds = Number(game.targetSeconds) || 0;
+      game.elapsedSeconds = nonNegativeSeconds(game.elapsedSeconds);
+      game.totalSeconds = nonNegativeSeconds(game.totalSeconds);
+      game.targetSeconds = nonNegativeSeconds(game.targetSeconds);
     }
 
     this.steam.on('change', () => this.onSteamChange());
@@ -101,6 +125,8 @@ export class Farm extends EventEmitter {
     const value = String(token || '').trim();
     if (!value || value === this.state.account.refreshToken) return;
     this.state.account.refreshToken = value;
+    // Sin «recordar» el token sirve para esta sesión, pero no se persiste.
+    if (this.state.account.remember === false) return;
     this.persist();
     this.pushLog({ key: 'log.sessionSaved' }, 'ok');
   }
@@ -118,6 +144,7 @@ export class Farm extends EventEmitter {
       password: account.password,
       refreshToken: account.refreshToken,
       sharedSecret: account.sharedSecret,
+      remember: account.remember !== false,
     });
     return this.snapshot();
   }
@@ -136,13 +163,16 @@ export class Farm extends EventEmitter {
       );
     }
 
+    // Una sola casilla: recordar implica guardar secretos cifrados y reconectar
+    // al abrir; si no, la sesión vive solo en memoria.
+    const keep = remember !== false;
     this.state.account = {
       accountName: name,
       password: pass || this.state.account.password,
-      refreshToken: savedToken,
+      refreshToken: keep ? savedToken : '',
       sharedSecret: String(sharedSecret || '').trim(),
-      remember: remember !== false,
-      autoConnect: autoConnect !== false,
+      remember: keep,
+      autoConnect: keep,
     };
     this.persist();
     this.pushLog({ key: 'log.accountSaved', vars: { name } }, 'info');
@@ -197,7 +227,7 @@ export class Farm extends EventEmitter {
     if (!Number.isInteger(id) || id <= 0) {
       throw new HttpError(400, 'El AppID no es válido.', 'badAppId');
     }
-    const minutes = Math.max(0, Math.round(Number(targetMinutes ?? 60)));
+    const minutes = parseTargetMinutes(targetMinutes);
 
     const existing = this.state.games.find((g) => g.appid === id);
     if (existing) {
@@ -246,7 +276,7 @@ export class Farm extends EventEmitter {
     if (!game) throw new HttpError(404, 'Ese juego no está en la lista.', 'gameMissing');
 
     if (targetMinutes !== undefined) {
-      game.targetSeconds = Math.max(0, Math.round(Number(targetMinutes)) * 60);
+      game.targetSeconds = parseTargetMinutes(targetMinutes) * 60;
       if (game.status === 'done' && game.targetSeconds > game.elapsedSeconds) {
         game.status = this.steam.isOnline ? 'active' : 'waiting';
       }

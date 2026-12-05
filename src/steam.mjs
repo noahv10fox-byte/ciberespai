@@ -51,13 +51,18 @@ export class SteamSession extends EventEmitter {
 
   // El código que Steam manda al correo llega solo después de enviar usuario y
   // contraseña: es el Steam Guard por email, no un acceso sin contraseña.
-  logOn({ accountName, password, refreshToken, sharedSecret }) {
+  logOn({ accountName, password, refreshToken, sharedSecret, remember = true }) {
     this.logOut(true);
 
     const name = String(accountName || '').trim();
     const pass = String(password || '');
     const token = String(refreshToken || '').trim();
-    this.loginArgs = { accountName: name, password: pass, sharedSecret: String(sharedSecret || '') };
+    this.loginArgs = {
+      accountName: name,
+      password: pass,
+      sharedSecret: String(sharedSecret || ''),
+      remember: remember !== false,
+    };
 
     if (!token && (!name || !pass)) {
       this.status = 'error';
@@ -162,7 +167,7 @@ export class SteamSession extends EventEmitter {
     });
 
     try {
-      const opts = { rememberPassword: true };
+      const opts = { rememberPassword: remember !== false };
       if (token) {
         opts.refreshToken = token;
       } else {

@@ -198,6 +198,7 @@ const es = {
   'err.search': 'No se pudo buscar en la tienda de Steam.',
   'err.save': 'No se pudo guardar el estado: {msg}',
   'err.maxGames': 'Steam admite como máximo {n} juegos a la vez.',
+  'err.badTarget': 'El objetivo debe estar entre {min} y {max} minutos, o ser ilimitado.',
   'err.gameMissing': 'Ese juego no está en la lista.',
   'err.resendCooldown': 'Espera {n} s antes de pedir otro código.',
 
@@ -428,6 +429,7 @@ const en = {
   'err.search': 'Could not search the Steam store.',
   'err.save': 'Could not save state: {msg}',
   'err.maxGames': 'Steam allows at most {n} games at once.',
+  'err.badTarget': 'The target must be between {min} and {max} minutes, or unlimited.',
   'err.gameMissing': 'That game is not in the list.',
   'err.resendCooldown': 'Wait {n}s before requesting another code.',
 
@@ -658,6 +660,7 @@ const pt = {
   'err.search': 'Não foi possível procurar na loja da Steam.',
   'err.save': 'Não foi possível guardar o estado: {msg}',
   'err.maxGames': 'A Steam permite no máximo {n} jogos ao mesmo tempo.',
+  'err.badTarget': 'O objetivo deve estar entre {min} e {max} minutos, ou ser ilimitado.',
   'err.gameMissing': 'Esse jogo não está na lista.',
   'err.resendCooldown': 'Espera {n} s antes de pedir outro código.',
 
@@ -888,6 +891,7 @@ const fr = {
   'err.search': 'Impossible de chercher dans la boutique Steam.',
   'err.save': "Impossible d'enregistrer l'état : {msg}",
   'err.maxGames': 'Steam accepte au maximum {n} jeux à la fois.',
+  'err.badTarget': 'L’objectif doit être compris entre {min} et {max} minutes, ou illimité.',
   'err.gameMissing': "Ce jeu n'est pas dans la liste.",
   'err.resendCooldown': 'Attendez {n} s avant de demander un autre code.',
 
@@ -1118,6 +1122,7 @@ const de = {
   'err.search': 'Steam-Shop konnte nicht durchsucht werden.',
   'err.save': 'Status konnte nicht gespeichert werden: {msg}',
   'err.maxGames': 'Steam erlaubt höchstens {n} Spiele gleichzeitig.',
+  'err.badTarget': 'Das Ziel muss zwischen {min} und {max} Minuten liegen oder unbegrenzt sein.',
   'err.gameMissing': 'Dieses Spiel ist nicht in der Liste.',
   'err.resendCooldown': 'Warte {n} s, bevor du einen neuen Code anforderst.',
 

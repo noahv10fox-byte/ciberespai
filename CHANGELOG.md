@@ -7,6 +7,16 @@ All notable changes to Ciberespai are documented here. The format follows [Keep 
 ### Added
 
 - History export: completed targets are appended to `data/history.jsonl` and can be saved as CSV from the History tab.
+- Dependabot for npm and GitHub Actions, and a Windows packaging job in CI.
+
+### Changed
+
+- Target minutes are validated in the engine (0 or 30–1440) and non-finite stored counters are normalised to 0.
+- The “remember” checkbox now controls both encrypted storage of secrets and reconnecting on launch; unchecked sessions stay in memory only.
+
+### Security
+
+- `state.json` is written to a temporary file, flushed, and renamed into place, keeping `state.json.bak` as a recovery copy.
 
 ## [1.0.1] — 2026-12-05
 

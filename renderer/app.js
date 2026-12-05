@@ -967,7 +967,7 @@ function wire() {
   $('custom-min').addEventListener('input', (event) => {
     const value = Number(event.target.value);
     if (value > 0) {
-      selectedMinutes = Math.min(10000, Math.round(value));
+      selectedMinutes = Math.min(1440, Math.max(30, Math.round(value)));
       document.querySelectorAll('#duration-chips .chip').forEach((c) => c.classList.remove('is-active'));
     }
   });
@@ -1002,7 +1002,6 @@ function wire() {
         password: $('login-pass').value,
         sharedSecret: $('login-secret').value,
         remember: $('login-remember').checked,
-        autoConnect: $('login-remember').checked,
       });
       toast(tr('account.saved'), 'ok');
       $('login-pass').value = '';

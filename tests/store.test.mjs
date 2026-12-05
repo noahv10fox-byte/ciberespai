@@ -88,6 +88,40 @@ describe('store secrets', () => {
     expect(raw.games).toHaveLength(1);
   });
 
+  test('writes atomically and keeps a backup to recover from corruption', async () => {
+    const dir = tempDir();
+    initStore(dir, fakeCipher());
+
+    const first = withSecrets(createEmptyState());
+    await saveState(first);
+    const second = withSecrets(createEmptyState());
+    second.account.accountName = 'second';
+    await saveState(second);
+
+    expect(existsSync(join(dir, 'state.json.tmp'))).toBe(false);
+    expect(existsSync(join(dir, 'state.json.bak'))).toBe(true);
+
+    writeFileSync(join(dir, 'state.json'), '{ truncated', 'utf8');
+    const recovered = await loadState();
+    expect(recovered.account.accountName).toBe('demo');
+    expect(recovered.account.password).toBe('p@ss');
+  });
+
+  test('does not persist secrets when remember is off', async () => {
+    const dir = tempDir();
+    initStore(dir, fakeCipher());
+    const state = withSecrets(createEmptyState());
+    state.account.remember = false;
+
+    await saveState(state);
+
+    const raw = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+    expect(raw.account.password).toBe('');
+    expect(raw.account.refreshToken).toBe('');
+    expect(raw.account.sharedSecret).toBe('');
+    expect(raw.account.remember).toBe(false);
+  });
+
   test('re-encrypts plaintext secrets once encryption is available', async () => {
     const dir = tempDir();
     initStore(dir, fakeCipher());
