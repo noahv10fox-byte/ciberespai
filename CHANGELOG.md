@@ -4,6 +4,10 @@ All notable changes to Ciberespai are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- History export: completed targets are appended to `data/history.jsonl` and can be saved as CSV from the History tab.
+
 ## [1.0.1] — 2026-12-05
 
 ### Added

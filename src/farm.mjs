@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { DEFAULT_LANGUAGE, isLanguage, translate } from './i18n.mjs';
+import { appendHistory } from './history.mjs';
 import { createEmptyState, saveState } from './store.mjs';
 import { SteamSession } from './steam.mjs';
 import { resolveAppName } from './steamstore.mjs';
@@ -325,6 +326,13 @@ export class Farm extends EventEmitter {
       game.totalSeconds += 1;
       if (game.targetSeconds > 0 && game.elapsedSeconds >= game.targetSeconds) {
         game.status = 'done';
+        appendHistory({
+          appid: game.appid,
+          name: game.name,
+          action: 'done',
+          targetSeconds: game.targetSeconds,
+          elapsedSeconds: game.elapsedSeconds,
+        });
         this.pushLog(
           { key: 'log.gameDone', vars: { name: game.name, minutes: game.targetSeconds / 60 } },
           'ok',

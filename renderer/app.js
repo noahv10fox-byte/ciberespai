@@ -905,6 +905,12 @@ function wire() {
     toast(tr('account.loggedOut'), 'info');
   });
 
+  $('export-history').addEventListener('click', async () => {
+    const result = await bridge.exportHistory();
+    if (result?.ok) toast(tr('history.exported', { path: result.path }), 'ok', 5200);
+    else if (!result?.canceled) toast(tr('history.exportFailed'), 'error');
+  });
+
   $('pause-all').addEventListener('click', async () => {
     const res = await guard(send('/api/games/stop-all', 'POST'));
     if (res) toast(tr('toast.pausedAll'), 'warn');

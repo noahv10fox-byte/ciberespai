@@ -17,6 +17,7 @@ const MODULES = [
   ['electron/main.mjs', 'node'],
   ['src/farm.mjs', 'node'],
   ['src/headless.mjs', 'node'],
+  ['src/history.mjs', 'node'],
   ['src/i18n.mjs', 'node'],
   ['src/oscrypt.mjs', 'node'],
   ['src/steam.mjs', 'node'],

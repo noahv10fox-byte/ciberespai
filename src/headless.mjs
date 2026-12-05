@@ -2,6 +2,7 @@ import { readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Farm } from './farm.mjs';
 import { formatLogEntry } from './i18n.mjs';
+import { initHistory } from './history.mjs';
 import { createWindowsCipher } from './oscrypt.mjs';
 import { getDataDir, initStore, loadState } from './store.mjs';
 
@@ -12,6 +13,7 @@ const roaming = process.env.APPDATA || join(process.env.USERPROFILE || '.', 'App
 const userData = process.env.CIBERESPAI_USER_DATA || join(roaming, 'Ciberespai');
 
 initStore(process.env.CIBERESPAI_DATA_DIR || join(userData, 'data'), createWindowsCipher(userData));
+initHistory(process.env.CIBERESPAI_DATA_DIR || join(userData, 'data'));
 
 // Una sola instancia: una segunda sesión expulsaría a la que está farmeando.
 // El cerrojo es un archivo con el PID que se refresca cada minuto. No bloquea el

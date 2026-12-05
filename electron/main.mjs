@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   Menu,
   Tray,
   ipcMain,
@@ -16,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Farm } from '../src/farm.mjs';
 import { DEFAULT_LANGUAGE, LANGUAGES, dictionaries, translate } from '../src/i18n.mjs';
+import { initHistory, writeHistoryExport } from '../src/history.mjs';
 import { initStore, loadState } from '../src/store.mjs';
 import { searchApps } from '../src/steamstore.mjs';
 
@@ -57,6 +59,7 @@ import { searchApps } from '../src/steamstore.mjs';
   const TEMP_PROFILE_DIR = TEMP_PROFILE ? mkdtempSync(join(tmpdir(), 'ciberespai-shot-')) : '';
   if (TEMP_PROFILE_DIR) app.setPath('userData', TEMP_PROFILE_DIR);
   const DATA_DIR = initStore(join(app.getPath('userData'), 'data'), secretCipher());
+  initHistory(DATA_DIR);
 
 migrateLegacyState();
 
@@ -552,6 +555,25 @@ function registerIpc() {
     defaultLanguage: DEFAULT_LANGUAGE,
     tables: dictionaries(),
   }));
+
+  ipcMain.handle('history:export', async () => {
+    try {
+      const options = {
+        title: 'Exportar historial',
+        defaultPath: join(app.getPath('documents'), 'ciberespai-history.csv'),
+        filters: [{ name: 'CSV', extensions: ['csv'] }],
+      };
+      const result =
+        win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+      writeHistoryExport(result.filePath);
+      farm?.pushLog({ key: 'history.exported', vars: { path: result.filePath } }, 'ok');
+      return { ok: true, path: result.filePath };
+    } catch (err) {
+      farm?.pushLog({ key: 'history.exportFailed' }, 'error');
+      return { ok: false, error: err?.message || 'No se pudo exportar el historial.' };
+    }
+  });
 
   ipcMain.handle('search', async (_event, query) => {
     try {

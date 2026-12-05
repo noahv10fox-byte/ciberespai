@@ -46,6 +46,7 @@ Steam apunta las horas por lotes mientras una sesión reporta juegos en ejecuci�
 - **5 idiomas** — español, inglés, portugués, francés y alemán. La interfaz, el historial y la bandeja siguen el idioma elegido.
 - **Memoria de ventana** — tamaño, posición y maximizado se restauran ajustados a la pantalla actual.
 - **Sin framework** — HTML, CSS y JavaScript planos en el renderer.
+- **Historial exportable** — los objetivos completados se guardan en local y se pueden exportar a CSV.
 
 ## Capturas
 

@@ -46,6 +46,7 @@ Steam counts playtime in batches while a session reports games as running. Ciber
 - **5 languages** — Español, English, Português, Français, Deutsch. The interface, history log and tray follow the chosen language.
 - **Window memory** — size, position and maximized state are restored, clamped to the current display.
 - **No framework** — plain HTML, CSS and JavaScript in the renderer.
+- **Exportable history** — completed targets are saved locally and can be exported to CSV.
 
 ## Screenshots
 

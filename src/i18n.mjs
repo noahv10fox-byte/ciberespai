@@ -106,6 +106,9 @@ const es = {
   'log.sub': 'Todo lo que hace el motor, en directo.',
   'log.events': '{n} eventos',
   'log.empty': 'Todavía no hay actividad.',
+  'history.export': 'Exportar CSV',
+  'history.exported': 'Historial exportado a {path}',
+  'history.exportFailed': 'No se pudo exportar el historial.',
 
   'account.title': 'CUENTA',
   'account.sub': 'Las credenciales se guardan solo en este equipo.',
@@ -333,6 +336,9 @@ const en = {
   'log.sub': 'Everything the engine does, live.',
   'log.events': '{n} events',
   'log.empty': 'No activity yet.',
+  'history.export': 'Export CSV',
+  'history.exported': 'History exported to {path}',
+  'history.exportFailed': 'Could not export history.',
 
   'account.title': 'ACCOUNT',
   'account.sub': 'Credentials stay on this computer only.',
@@ -560,6 +566,9 @@ const pt = {
   'log.sub': 'Tudo o que o motor faz, em direto.',
   'log.events': '{n} eventos',
   'log.empty': 'Ainda não há atividade.',
+  'history.export': 'Exportar CSV',
+  'history.exported': 'Histórico exportado para {path}',
+  'history.exportFailed': 'Não foi possível exportar o histórico.',
 
   'account.title': 'CONTA',
   'account.sub': 'As credenciais ficam só neste computador.',
@@ -787,6 +796,9 @@ const fr = {
   'log.sub': 'Tout ce que fait le moteur, en direct.',
   'log.events': '{n} événements',
   'log.empty': 'Aucune activité pour le moment.',
+  'history.export': 'Exporter CSV',
+  'history.exported': 'Historique exporté vers {path}',
+  'history.exportFailed': 'Impossible d’exporter l’historique.',
 
   'account.title': 'COMPTE',
   'account.sub': 'Les identifiants restent sur cet ordinateur.',
@@ -1014,6 +1026,9 @@ const de = {
   'log.sub': 'Alles, was die Engine tut, live.',
   'log.events': '{n} Ereignisse',
   'log.empty': 'Noch keine Aktivität.',
+  'history.export': 'CSV exportieren',
+  'history.exported': 'Verlauf exportiert nach {path}',
+  'history.exportFailed': 'Verlauf konnte nicht exportiert werden.',
 
   'account.title': 'KONTO',
   'account.sub': 'Zugangsdaten bleiben nur auf diesem Rechner.',
