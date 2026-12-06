@@ -61,6 +61,7 @@ describe('history', () => {
 
     const entries = await readHistory();
     expect(entries).toHaveLength(2);
+    expect(entries.unreadable).toBe(0);
     expect(entries[0].appid).toBe(440);
     expect(typeof entries[0].t).toBe('number');
     expect(entries[1].name).toBe('Elden Ring');
@@ -101,7 +102,9 @@ describe('history', () => {
     await appendHistory({ appid: 440, name: 'Secret Game', action: 'done', targetSeconds: 60, elapsedSeconds: 60 });
 
     initHistory(dir, null);
-    expect(await readHistory()).toEqual([]);
+    const unreadable = await readHistory();
+    expect(unreadable).toHaveLength(0);
+    expect(unreadable.unreadable).toBe(1);
   });
 
   test('does not write plaintext when encryption is unavailable', async () => {
@@ -152,7 +155,9 @@ describe('history', () => {
     const dir = tempDir();
     initHistory(dir, fakeCipher());
     writeFileSync(join(dir, 'history.jsonl'), 'not json\n', 'utf8');
-    expect(await readHistory()).toEqual([]);
+    const corrupt = await readHistory();
+    expect(corrupt).toHaveLength(0);
+    expect(corrupt.unreadable).toBe(0);
   });
 
   test('reads appends that are still in the queue', async () => {
@@ -166,7 +171,9 @@ describe('history', () => {
     });
 
     expect(await pending).toBe(true);
-    expect(await readHistory()).toHaveLength(1);
+    const queued = await readHistory();
+    expect(queued).toHaveLength(1);
+    expect(queued.unreadable).toBe(0);
   });
 
   test('flushHistory waits for appends queued before and during the flush', async () => {
@@ -194,7 +201,9 @@ describe('history', () => {
     expect(await flushing).toBe(true);
     expect(await first).toBe(true);
     expect(await second).toBe(true);
-    expect((await readHistory()).map((entry) => entry.appid)).toEqual([440, 730]);
+    const flushed = await readHistory();
+    expect(flushed.map((entry) => entry.appid)).toEqual([440, 730]);
+    expect(flushed.unreadable).toBe(0);
   });
 
   test('flushes the last completed objective before quitting', async () => {

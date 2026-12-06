@@ -5,6 +5,7 @@ import {
   readFileSync,
   renameSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +17,14 @@ import { join } from 'node:path';
 const MAX_BYTES = 2 * 1024 * 1024;
 const SECRET_PREFIX = 'enc:v1:';
 const MAX_FLUSH_ROUNDS = 8;
+
+// Cerrojo entre procesos: la cola en memoria solo serializa dentro de un
+// proceso. Dos procesos (Electron + headless, o dos instancias) escribiendo
+// el mismo history.jsonl a la vez podían intercalar líneas. El cerrojo se
+// adquiere con creación atómica (O_EXCL) y se libera al terminar la sección.
+const LOCK_STALE_MS = 5 * 60 * 1000;
+const LOCK_RETRY_MS = 25;
+const LOCK_TIMEOUT_MS = 10_000;
 
 // El contexto se captura al encolar cada tarea: si se reinicializa el historial
 // mientras una escritura anterior sigue viva, esa escritura termina en su
@@ -62,6 +71,53 @@ async function open(value, cipher) {
   }
 }
 
+function ownerAlive(pid) {
+  if (!pid || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function acquireFileLock(ctx) {
+  const lockPath = join(ctx.baseDir, 'history.lock');
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  while (true) {
+    try {
+      writeFileSync(lockPath, String(process.pid), { flag: 'wx' });
+      return lockPath;
+    } catch (err) {
+      if (err.code !== 'EEXIST') return null;
+    }
+    let pid = 0;
+    let age = Infinity;
+    try {
+      pid = Number(readFileSync(lockPath, 'utf8').trim());
+    } catch {}
+    try {
+      age = Date.now() - statSync(lockPath).mtimeMs;
+    } catch {}
+    const stale = pid === process.pid || !ownerAlive(pid) || age > LOCK_STALE_MS;
+    if (stale) {
+      try {
+        unlinkSync(lockPath);
+      } catch {}
+      continue;
+    }
+    if (Date.now() > deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+  }
+}
+
+function releaseFileLock(lockPath) {
+  if (!lockPath) return;
+  try {
+    unlinkSync(lockPath);
+  } catch {}
+}
+
 function rotateIfNeeded(ctx) {
   try {
     if (statSync(ctx.file).size >= MAX_BYTES) {
@@ -81,12 +137,15 @@ function writeLines(path, lines) {
 async function appendSealed(entry, ctx) {
   const sealed = await seal(entry, ctx.cipher);
   if (!sealed) return false;
+  const lockPath = await acquireFileLock(ctx);
   try {
     rotateIfNeeded(ctx);
     appendFileSync(ctx.file, `${JSON.stringify({ enc: sealed })}\n`, 'utf8');
     return true;
   } catch {
     return false;
+  } finally {
+    releaseFileLock(lockPath);
   }
 }
 
@@ -112,15 +171,16 @@ export function appendHistory(entry) {
 }
 
 async function readFileEntries(path, cipher) {
-  if (!path || !existsSync(path)) return { entries: [], legacy: false };
+  if (!path || !existsSync(path)) return { entries: [], legacy: false, unreadable: 0 };
   let text = '';
   try {
     text = readFileSync(path, 'utf8');
   } catch {
-    return { entries: [], legacy: false };
+    return { entries: [], legacy: false, unreadable: 0 };
   }
   const entries = [];
   let legacy = false;
+  let unreadable = 0;
   for (const line of text.split('\n')) {
     if (!line) continue;
     let parsed = null;
@@ -132,13 +192,14 @@ async function readFileEntries(path, cipher) {
     if (parsed && typeof parsed.enc === 'string') {
       const record = await open(parsed.enc, cipher);
       if (record && typeof record === 'object') entries.push(record);
+      else unreadable += 1;
     } else if (parsed && typeof parsed === 'object') {
       // Formato anterior (texto plano): se devuelve y se reescribe cifrado.
       legacy = true;
       entries.push(parsed);
     }
   }
-  return { entries, legacy };
+  return { entries, legacy, unreadable };
 }
 
 async function encryptLegacy(entries, path, cipher) {
@@ -158,22 +219,44 @@ async function encryptLegacy(entries, path, cipher) {
 }
 
 async function readEntries(ctx) {
-  const { entries, legacy } = await readFileEntries(ctx.file, ctx.cipher);
-  if (legacy) await encryptLegacy(entries, ctx.file, ctx.cipher);
-  return entries;
+  const lockPath = await acquireFileLock(ctx);
+  try {
+    const { entries, legacy, unreadable } = await readFileEntries(ctx.file, ctx.cipher);
+    if (legacy) await encryptLegacy(entries, ctx.file, ctx.cipher);
+    // Se adjunta el contador al propio array para no romper a los llamadores
+    // que esperan un array, pero exponiendo las entradas ilegibles.
+    const result = entries;
+    result.unreadable = unreadable;
+    return result;
+  } finally {
+    releaseFileLock(lockPath);
+  }
 }
 
 // La lectura entra en la cola para no cruzarse con un append o con la
 // migración de una línea antigua en texto plano.
 export function readHistory() {
-  if (!context.file) return Promise.resolve([]);
+  if (!context.file) {
+    const empty = [];
+    empty.unreadable = 0;
+    return Promise.resolve(empty);
+  }
   const ctx = context;
-  return enqueue(() => readEntries(ctx)).catch(() => []);
+  return enqueue(() => readEntries(ctx)).catch(() => {
+    const empty = [];
+    empty.unreadable = 0;
+    return empty;
+  });
 }
 
 async function migrateFile(ctx, path) {
-  const { entries, legacy } = await readFileEntries(path, ctx.cipher);
-  if (legacy) await encryptLegacy(entries, path, ctx.cipher);
+  const lockPath = await acquireFileLock(ctx);
+  try {
+    const { entries, legacy } = await readFileEntries(path, ctx.cipher);
+    if (legacy) await encryptLegacy(entries, path, ctx.cipher);
+  } finally {
+    releaseFileLock(lockPath);
+  }
 }
 
 // Migra el historial anterior y también la copia rotada, sin bloquear el motor.
@@ -206,7 +289,10 @@ function csvCell(value) {
 }
 
 export async function historyToCsv(entries) {
-  const source = entries ?? (await readHistory());
+  let source;
+  if (Array.isArray(entries)) source = entries;
+  else if (entries && Array.isArray(entries.entries)) source = entries.entries;
+  else source = await readHistory();
   const header = ['timestamp', 'appid', 'game', 'action', 'target_minutes', 'elapsed_minutes'];
   const rows = source.map((entry) => [
     entry.t ? new Date(entry.t).toISOString() : '',
