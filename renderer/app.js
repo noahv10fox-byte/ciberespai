@@ -1166,18 +1166,35 @@ function wire() {
   });
 
   $('clear-history').addEventListener('click', async () => {
-    const result = await bridge.action('clearHistory');
-    if (result?.ok && result.data) toast(tr('history.cleared'), 'ok');
-    else toast(tr('history.clearFailed'), 'error');
+    const btn = $('clear-history');
+    if (btn.disabled) return;
+    if (!window.confirm(tr('history.clearConfirm'))) return;
+    const prevText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '…';
+    try {
+      const result = await bridge.action('clearHistory');
+      if (result?.ok && result.data) toast(tr('history.cleared'), 'ok');
+      else toast(tr('history.clearFailed'), 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
   });
 
   $('game-filter')?.addEventListener('input', (event) => {
     gameFilter = event.target.value || '';
     renderGames();
   });
+  $('game-filter')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.target.value = ''; gameFilter = ''; renderGames(); }
+  });
   $('log-filter')?.addEventListener('input', (event) => {
     logFilter = event.target.value || '';
     renderLogs();
+  });
+  $('log-filter')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.target.value = ''; logFilter = ''; renderLogs(); }
   });
   $('compact-toggle')?.addEventListener('click', () => {
     compactMode = !compactMode;
@@ -1404,7 +1421,10 @@ function connectEvents() {
       while (log.children.length > 200) log.firstChild.remove();
       log.scrollTop = log.scrollHeight;
     }
-    if (view) $('log-count').textContent = tr('log.events', { n: view.logs.length });
+    const filteredTotal = q
+      ? (view?.logs || []).filter((e) => (logText(e) || '').toLowerCase().includes(q)).length
+      : (view?.logs || []).length;
+    if (view) $('log-count').textContent = tr('log.events', { n: filteredTotal });
     $('log-empty').classList.toggle('is-hidden', log.children.length > 0);
   });
 }
