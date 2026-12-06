@@ -1119,6 +1119,12 @@ function wire() {
     else if (!result?.canceled) toast(tr('history.exportFailed'), 'error');
   });
 
+  $('clear-history').addEventListener('click', async () => {
+    const result = await bridge.action('clearHistory');
+    if (result?.ok && result.data) toast(tr('history.cleared'), 'ok');
+    else toast(tr('history.clearFailed'), 'error');
+  });
+
   $('pause-all').addEventListener('click', async () => {
     const res = await guard(send('/api/games/stop-all', 'POST'));
     if (res) toast(tr('toast.pausedAll'), 'warn');

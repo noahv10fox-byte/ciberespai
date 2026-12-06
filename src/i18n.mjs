@@ -127,6 +127,9 @@ const es = {
   'history.export': 'Exportar CSV',
   'history.exported': 'Historial exportado a {path}',
   'history.exportFailed': 'No se pudo exportar el historial.',
+  'history.clear': 'Borrar historial',
+  'history.cleared': 'Historial borrado.',
+  'history.clearFailed': 'No se pudo borrar el historial.',
 
   'account.title': 'CUENTA',
   'account.savedList': 'CUENTAS GUARDADAS',
@@ -383,6 +386,9 @@ const en = {
   'history.export': 'Export CSV',
   'history.exported': 'History exported to {path}',
   'history.exportFailed': 'Could not export history.',
+  'history.clear': 'Clear history',
+  'history.cleared': 'History cleared.',
+  'history.clearFailed': 'Could not clear history.',
 
   'account.title': 'ACCOUNT',
   'account.savedList': 'SAVED ACCOUNTS',
@@ -639,6 +645,9 @@ const pt = {
   'history.export': 'Exportar CSV',
   'history.exported': 'Histórico exportado para {path}',
   'history.exportFailed': 'Não foi possível exportar o histórico.',
+  'history.clear': 'Limpar histórico',
+  'history.cleared': 'Histórico limpo.',
+  'history.clearFailed': 'Não foi possível limpar o histórico.',
 
   'account.title': 'CONTA',
   'account.savedList': 'CONTAS GUARDADAS',
@@ -895,6 +904,9 @@ const fr = {
   'history.export': 'Exporter CSV',
   'history.exported': 'Historique exporté vers {path}',
   'history.exportFailed': 'Impossible d’exporter l’historique.',
+  'history.clear': 'Effacer l’historique',
+  'history.cleared': 'Historique effacé.',
+  'history.clearFailed': 'Impossible d’effacer l’historique.',
 
   'account.title': 'COMPTE',
   'account.savedList': 'COMPTES ENREGISTRÉS',
@@ -1151,6 +1163,9 @@ const de = {
   'history.export': 'CSV exportieren',
   'history.exported': 'Verlauf exportiert nach {path}',
   'history.exportFailed': 'Verlauf konnte nicht exportiert werden.',
+  'history.clear': 'Verlauf löschen',
+  'history.cleared': 'Verlauf gelöscht.',
+  'history.clearFailed': 'Verlauf konnte nicht gelöscht werden.',
 
   'account.title': 'KONTO',
   'account.savedList': 'GESPEICHERTE KONTEN',
