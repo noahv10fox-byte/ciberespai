@@ -774,10 +774,7 @@ function logLine(entry) {
 function renderLogs() {
   const log = $('log');
   const all = view?.logs || [];
-  const q = logFilter.trim().toLowerCase();
-  const entries = q
-    ? all.filter((e) => (logText(e) || '').toLowerCase().includes(q))
-    : all;
+  const entries = all.filter((e) => logMatches(e, logFilter));
   // Al cambiar de idioma o filtro se repinta el historial entero.
   if (logLanguage !== lang || logFilter !== lastLogFilter) {
     logLanguage = lang;
@@ -1051,6 +1048,12 @@ function startFx() {
 
 function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function logMatches(entry, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return true;
+  return (logText(entry) || '').toLowerCase().includes(q);
 }
 
 function spawnRipple(event) {
@@ -1410,8 +1413,7 @@ function connectEvents() {
   bridge.onState((snapshot) => applyState(snapshot));
   bridge.onLog((entry) => {
     if (view && view.logs) view.logs.push(entry);
-    const q = logFilter.trim().toLowerCase();
-    const matches = !q || (logText(entry) || '').toLowerCase().includes(q);
+    const matches = logMatches(entry, logFilter);
     const log = $('log');
     if (matches) {
       const line = logLine(entry);
@@ -1421,9 +1423,7 @@ function connectEvents() {
       while (log.children.length > 200) log.firstChild.remove();
       log.scrollTop = log.scrollHeight;
     }
-    const filteredTotal = q
-      ? (view?.logs || []).filter((e) => (logText(e) || '').toLowerCase().includes(q)).length
-      : (view?.logs || []).length;
+    const filteredTotal = (view?.logs || []).filter((e) => logMatches(e, logFilter)).length;
     if (view) $('log-count').textContent = tr('log.events', { n: filteredTotal });
     $('log-empty').classList.toggle('is-hidden', log.children.length > 0);
   });

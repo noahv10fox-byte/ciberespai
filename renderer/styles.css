@@ -1067,7 +1067,7 @@ a {
   gap: 22px;
   align-items: center;
   padding: 4px 0 18px;
-  perspective: 1200px;
+  perspective: 1400px;
 }
 
 .panel-grid > * {
@@ -1113,10 +1113,6 @@ a {
 .status-card:hover {
   transform: translateZ(30px) rotateX(-8deg) rotateY(6deg) scale(1.02);
   box-shadow: 0 30px 70px rgba(59, 130, 246, 0.35);
-}
-
-.panel-grid {
-  perspective: 1400px;
 }
 
 .emblem-wrap {
@@ -3079,11 +3075,20 @@ a {
   .card:hover {
     transform: none !important;
   }
+  .emblem-stage:hover .emblem,
+  .status-card:hover {
+    transform: none !important;
+  }
+  .emblem,
+  .status-card {
+    transition: none !important;
+  }
   .modal,
   .modal-backdrop {
     transition: none !important;
   }
-  .card {
+  .card,
+  .panel-grid > * {
     animation: none !important;
   }
 }
