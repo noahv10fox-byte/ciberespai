@@ -74,6 +74,9 @@ function writeStateFile(text) {
   }
   if (existsSync(stateFile)) {
     try {
+      // Solo se respalda un estado que parsea: copiar uno corrupto encima de
+      // una copia buena destruiría la recuperación.
+      JSON.parse(readFileSync(stateFile, 'utf8'));
       copyFileSync(stateFile, bak);
     } catch {
       // La copia es una red de seguridad: si falla, el guardado principal sigue.

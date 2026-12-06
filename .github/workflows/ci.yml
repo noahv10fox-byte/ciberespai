@@ -22,6 +22,9 @@ jobs:
         with:
           bun-version: 1.4.2
 
+      - name: Install runtime dependencies
+        run: bun install --frozen-lockfile --production
+
       - name: Syntax and translation tables
         run: bun run check
 
