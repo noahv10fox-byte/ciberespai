@@ -144,9 +144,23 @@ function setValue(el, text) {
   const next = String(text);
   if (el.textContent === next) return;
   el.textContent = next;
+  if (reducedMotion()) return;
+  // Limpiamos un listener pendiente para no acumularlos al re-disparar.
+  if (el._bumpCleanup) {
+    el.removeEventListener('animationend', el._bumpCleanup);
+    el._bumpCleanup = null;
+  }
   el.classList.remove('is-bump');
   void el.offsetWidth;
   el.classList.add('is-bump');
+  // Retiramos la clase al terminar la animación para que el siguiente cambio
+  // pueda re-dispararla sin depender solo del reflow forzado.
+  const cleanup = () => {
+    el.classList.remove('is-bump');
+    el._bumpCleanup = null;
+  };
+  el._bumpCleanup = cleanup;
+  el.addEventListener('animationend', cleanup, { once: true });
 }
 
 function toast(message, kind = 'info', timeout = 4200) {
@@ -1014,7 +1028,12 @@ function startFx() {
 
 /* ---------------- interacción ---------------- */
 
+function reducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function spawnRipple(event) {
+  if (reducedMotion()) return;
   const target = event.target.closest?.(
     '.tab, .mini-btn, .icon-btn, .result, .lang-option, .chip, .primary-btn, .ghost-btn',
   );
@@ -1034,6 +1053,7 @@ function spawnRipple(event) {
 function wireCardPointer() {
   const grid = $('grid');
   grid.addEventListener('pointermove', (event) => {
+    if (reducedMotion()) return;
     const card = event.target.closest?.('.card');
     if (!card) return;
     const rect = card.getBoundingClientRect();
