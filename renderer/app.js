@@ -601,8 +601,10 @@ function buildCard(game) {
   const img = document.createElement('img');
   img.alt = '';
   img.loading = 'lazy';
+  // La carátula entra con un fundido cuando termina de decodificarse.
+  img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
+  img.addEventListener('error', () => img.remove(), { once: true });
   img.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.appid}/header.jpg`;
-  img.addEventListener('error', () => img.remove());
   art.insertBefore(img, art.firstChild);
 
   // Sin carátula (sin red o app sin cabecera) la tarjeta no queda vacía.
@@ -668,6 +670,26 @@ function updateCard(el, game) {
   }
 }
 
+// FLIP: las tarjetas que ya estaban se deslizan a su nueva posición en vez de
+// volver a entrar, así añadir un juego no reanima todo el tablero.
+function flipCards(grid, prevRects) {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for (const el of grid.querySelectorAll('.card')) {
+    const prev = prevRects.get(el.dataset.appid);
+    if (!prev) continue;
+    el.classList.add('is-flip');
+    if (still) continue;
+    const next = el.getBoundingClientRect();
+    const dx = prev.left - next.left;
+    const dy = prev.top - next.top;
+    if (!dx && !dy) continue;
+    el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+      { duration: 340, easing: 'cubic-bezier(0.22, 0.9, 0.3, 1)' },
+    );
+  }
+}
+
 function renderGames() {
   const grid = $('grid');
   const games = view.games;
@@ -677,9 +699,14 @@ function renderGames() {
   grid.classList.toggle('is-hidden', games.length === 0);
 
   if (ids !== currentIds) {
+    const prevRects = new Map();
+    for (const card of grid.querySelectorAll('.card')) {
+      prevRects.set(card.dataset.appid, card.getBoundingClientRect());
+    }
     currentIds = ids;
     grid.innerHTML = '';
     for (const game of games) grid.appendChild(buildCard(game));
+    if (prevRects.size) flipCards(grid, prevRects);
     return;
   }
 
@@ -939,12 +966,48 @@ function startFx() {
     }
 
     ctx.restore();
-    requestAnimationFrame(frame);
   }
 
-  window.addEventListener('resize', resize);
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let rafId = 0;
+  let running = false;
+
+  function loop(time) {
+    rafId = 0;
+    if (!running) return;
+    frame(time);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function stop() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  // Con movimiento reducido o con la ventana oculta no se pinta en bucle: el
+  // fondo se congela (o se dibuja una sola vez) en lugar de gastar GPU.
+  function sync() {
+    if (motion.matches || document.hidden) {
+      stop();
+      if (motion.matches) frame(0);
+      return;
+    }
+    if (running) return;
+    running = true;
+    rafId = requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    if (motion.matches) frame(0);
+  });
+  document.addEventListener('visibilitychange', sync);
+  if (motion.addEventListener) motion.addEventListener('change', sync);
+  else if (motion.addListener) motion.addListener(sync);
+
   resize();
-  requestAnimationFrame(frame);
+  sync();
 }
 
 /* ---------------- eventos ---------------- */
