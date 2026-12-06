@@ -2,10 +2,16 @@
 
 All notable changes to Ciberespai are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0] — 2026-12-06
 
 ### Added
 
+- Daily streak: the panel shows the current run, the best run and a glow when today already counts.
+- Saved accounts: keep several Steam accounts encrypted on the same computer, switch with one click and remove one without touching the rest.
+- Plans tab with Basic (free forever), Pro (4,99 €) and Premium (9,99 €), including their limits and a current-plan badge.
+- `--shot-plan=basic|pro|premium` to mark a plan in documentation captures.
+- Fresh 1080p60 showcase video and GIF, plus new panel, farm, history, account and plans screenshots.
+- Dependency overrides for patched `adm-zip`, `protobufjs` and `tar` releases.
 - History export: completed targets are appended to `data/history.jsonl` and can be saved as CSV from the History tab.
 - Dependabot for Bun dependencies and GitHub Actions, and a Windows packaging job in CI.
 - Steam session tests for the Guard flow, resend cooldown, refresh tokens and the remember setting.
@@ -18,6 +24,9 @@ All notable changes to Ciberespai are documented here. The format follows [Keep 
 ### Security
 
 - `state.json` is written to a temporary file, flushed, and renamed into place, keeping `state.json.bak` as a recovery copy.
+- Saved accounts are encrypted with the same AES-256-GCM envelope as the active account; a remember-off account is never added to the saved list.
+- The renderer denies every browser permission, blocks webviews and disables DevTools in packaged builds; the CSP now blocks objects, base URLs and form submissions.
+- `bun audit` is clean for the runtime Steam stack; remaining moderate advisories belong to the Electron Builder packaging toolchain.
 
 ## [1.0.1] — 2026-12-05
 

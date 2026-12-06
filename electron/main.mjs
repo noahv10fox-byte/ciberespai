@@ -41,6 +41,7 @@ import { searchApps } from '../src/steamstore.mjs';
   const SHOT_MODAL = switchValue('shot-modal') || process.env.CIBERESPAI_SHOT_MODAL || '';
   const SHOT_GUARD = process.argv.includes('--shot-guard') || process.env.CIBERESPAI_SHOT_GUARD === '1';
   const SHOT_LANG = switchValue('shot-lang') || process.env.CIBERESPAI_SHOT_LANG || '';
+  const SHOT_PLAN = switchValue('shot-plan') || process.env.CIBERESPAI_SHOT_PLAN || '';
   // Datos de ejemplo para las capturas del README. Solo puede activarse junto a
   // `--shot`, así que nunca escribe en el perfil real.
   const SHOT_DEMO = Boolean(SHOT) && (process.argv.includes('--shot-demo') || process.env.CIBERESPAI_SHOT_DEMO === '1');
@@ -168,6 +169,12 @@ function seedShotDemoState() {
 }
 
 function seedShotDemoSession() {
+  const today = new Date();
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
+    today.getDate(),
+  ).padStart(2, '0')}`;
+  farm.state.stats = { streakDays: 12, bestStreak: 21, lastActiveDay: day };
+  farm.state.accounts = [{ id: 'alt_player', accountName: 'alt_player' }];
   farm.steam.status = 'online';
   farm.steam.persona = 'demo_player';
   for (const game of farm.state.games) game.status = 'active';
@@ -284,10 +291,20 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      webviewTag: false,
+      navigateOnDragDrop: false,
+      devTools: !app.isPackaged,
     },
   });
 
   win.loadFile(join(ROOT, 'renderer', 'index.html'));
+
+  // La app no necesita cámara, micrófono, portapapeles, notificaciones ni
+  // ningún otro permiso del navegador: se deniega todo por defecto.
+  win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  win.webContents.session.setPermissionCheckHandler(() => false);
+  win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternalSafe(url);
     return { action: 'deny' };
@@ -530,6 +547,10 @@ async function run(action, payload = {}) {
       return farm.resendGuard();
     case 'logout':
       return farm.logout();
+    case 'switchAccount':
+      return farm.switchAccount(payload.id);
+    case 'removeAccount':
+      return farm.removeAccount(payload.id);
     case 'setLanguage':
       return farm.setLanguage(payload.language);
     case 'addGame':
@@ -614,6 +635,7 @@ async function boot() {
 
   if (SEED_DEMO) seedShotDemoState();
   farm = new Farm(await loadState());
+  if (SHOT_PLAN && ['basic', 'pro', 'premium'].includes(SHOT_PLAN)) farm.state.settings.plan = SHOT_PLAN;
   if (SEED_DEMO) seedShotDemoSession();
   registerIpc();
   // La demo no debe dejar un icono en la bandeja del usuario: solo ventana.

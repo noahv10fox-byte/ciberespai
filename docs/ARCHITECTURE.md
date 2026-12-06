@@ -17,7 +17,7 @@ Ciberespai is an Electron app with a deliberately small surface: one main proces
                 │ contextBridge (preload.cjs)              │ webContents.send
 ┌───────────────┴──────────────────────────────────────────▼─────────────┐
 │  renderer/ (index.html, styles.css, app.js)                            │
-│    tabs · queue cards · history · account · Steam Guard · language     │
+│    tabs · queue · history · accounts · plans · Steam Guard · language   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -30,7 +30,7 @@ The renderer never imports Node modules. `preload.cjs` exposes exactly six thing
 | `state:get` | invoke | Full snapshot (account, games, totals, logs, language). |
 | `i18n:get` | invoke | Language list, default language and all five tables. |
 | `search` | invoke | Steam store search; returns `{ ok, items }`. |
-| `action` | invoke | Whitelisted actions: `login`, `guard`, `resendGuard`, `logout`, `setLanguage`, `addGame`, `patchGame`, `removeGame`, `stopAll`, `clearDone`. Errors carry a `code` and optional `vars` that the renderer translates. |
+| `action` | invoke | Whitelisted actions: `login`, `guard`, `resendGuard`, `logout`, `switchAccount`, `removeAccount`, `setLanguage`, `addGame`, `patchGame`, `removeGame`, `stopAll`, `clearDone`. Errors carry a `code` and optional `vars` that the renderer translates. |
 | `state` | main → renderer | Broadcast after every change and every engine tick. |
 | `log` | main → renderer | One history entry `{ t, key, vars, level }` (or `{ msg }` for raw Steam text). |
 
@@ -53,7 +53,11 @@ The renderer never imports Node modules. `preload.cjs` exposes exactly six thing
 {
   "account": { "accountName": "…", "password": "enc:v1:…", "refreshToken": "enc:v1:…",
                "sharedSecret": "enc:v1:…", "remember": true, "autoConnect": true },
-  "settings": { "language": "en" },
+  "settings": { "language": "en", "plan": "basic" },
+  "stats": { "streakDays": 12, "bestStreak": 21, "lastActiveDay": "2026-12-06" },
+  "accounts": [{ "id": "alt", "accountName": "Alt", "password": "enc:v1:…",
+                 "refreshToken": "enc:v1:…", "sharedSecret": "enc:v1:…",
+                 "remember": true, "autoConnect": true }],
   "games": [{ "appid": 440, "name": "Team Fortress 2", "targetSeconds": 3600,
               "elapsedSeconds": 120, "totalSeconds": 8000 }]
 }
@@ -74,7 +78,7 @@ History entries store keys rather than sentences, so switching language repaints
 `--shot=<file>` is a development aid used for the README. It is detected before the store is initialised:
 
 1. A temporary profile is created under `%TEMP%` and `app.setPath('userData', …)` points there, so the capture cannot read or write real credentials (the legacy `state.json` migration is skipped as well).
-2. The window is shown without stealing focus (`showInactive`), optional steps run (`--shot-view`, `--shot-modal`, `--shot-guard`, `--shot-lang`), and the page is captured after a short settle delay. With `--shot-demo` the throwaway profile is seeded first with a demo account, three games and a few history entries, and the session is marked online in memory only — nothing connects to Steam.
+2. The window is shown without stealing focus (`showInactive`), optional steps run (`--shot-view`, `--shot-modal`, `--shot-guard`, `--shot-lang`, `--shot-plan`), and the page is captured after a short settle delay. With `--shot-demo` the throwaway profile is seeded first with a demo account, three games and a few history entries, and the session is marked online in memory only — nothing connects to Steam.
 3. The PNG is written, the temporary profile is deleted and the process exits.
 
 ## Release pipeline
@@ -90,4 +94,4 @@ History entries store keys rather than sentences, so switching language repaints
 - One Steam session at a time; 30 games is the engine's ceiling.
 - Only Windows: DPAPI, `tasklist`/`taskkill` helpers and the tray behaviour are Windows-specific.
 - No auto-update: distributing a new zip is the update mechanism.
-- No tests beyond `bun run check`; the Steam flow depends on live credentials and is verified by hand.
+- `bun test` covers secret storage, saved accounts, Steam session wiring, history and translation tables; the live Steam flow still depends on credentials and is verified by hand.

@@ -40,6 +40,14 @@ function nonNegativeSeconds(value) {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : 0;
 }
 
+// Día local en formato YYYY-MM-DD, para la racha.
+function dayKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export class HttpError extends Error {
   // `code` lo traduce el renderer; `vars` rellena sus huecos ({n}, {msg}…).
   constructor(status, message, code, vars) {
@@ -71,6 +79,23 @@ export class Farm extends EventEmitter {
       game.elapsedSeconds = nonNegativeSeconds(game.elapsedSeconds);
       game.totalSeconds = nonNegativeSeconds(game.totalSeconds);
       game.targetSeconds = nonNegativeSeconds(game.targetSeconds);
+    }
+
+    // La racha solo sigue viva si el último día con actividad fue hoy o ayer.
+    const savedStats = this.state.stats || {};
+    this.state.stats = {
+      streakDays: Math.max(0, Math.round(Number(savedStats.streakDays) || 0)),
+      bestStreak: Math.max(0, Math.round(Number(savedStats.bestStreak) || 0)),
+      lastActiveDay: typeof savedStats.lastActiveDay === 'string' ? savedStats.lastActiveDay : '',
+    };
+    const today = dayKey();
+    const yesterday = dayKey(new Date(Date.now() - 86400000));
+    if (
+      this.state.stats.lastActiveDay &&
+      this.state.stats.lastActiveDay !== today &&
+      this.state.stats.lastActiveDay !== yesterday
+    ) {
+      this.state.stats.streakDays = 0;
     }
 
     this.steam.on('change', () => this.onSteamChange());
@@ -149,6 +174,61 @@ export class Farm extends EventEmitter {
     return this.snapshot();
   }
 
+  // Guarda la cuenta activa en la lista de cuentas recordadas (sin duplicar).
+  rememberCurrentAccount() {
+    const account = this.state.account;
+    if (!account?.accountName || account.remember === false) return;
+    if (!account.password && !account.refreshToken) return;
+    const id = account.accountName.toLowerCase();
+    const entry = {
+      id,
+      accountName: account.accountName,
+      password: account.password,
+      refreshToken: account.refreshToken,
+      sharedSecret: account.sharedSecret,
+      remember: true,
+      autoConnect: account.autoConnect !== false,
+    };
+    this.state.accounts = this.state.accounts.filter((item) => item.id !== id);
+    this.state.accounts.push(entry);
+  }
+
+  switchAccount(id) {
+    const target = this.state.accounts.find((item) => item.id === String(id));
+    if (!target) throw new HttpError(404, 'Esa cuenta no está guardada.', 'accountMissing');
+    if (target.accountName === this.state.account.accountName) return this.snapshot();
+
+    this.rememberCurrentAccount();
+    this.state.accounts = this.state.accounts.filter((item) => item.id !== target.id);
+    this.state.account = {
+      accountName: target.accountName,
+      password: target.password || '',
+      refreshToken: target.refreshToken || '',
+      sharedSecret: target.sharedSecret || '',
+      remember: target.remember !== false,
+      autoConnect: target.autoConnect !== false,
+    };
+    this.persist();
+    this.steam.logOut();
+    this.pushLog({ key: 'log.accountSwitched', vars: { name: target.accountName } }, 'info');
+    this.emit('state');
+    try {
+      this.connect();
+    } catch {}
+    return this.snapshot();
+  }
+
+  removeAccount(id) {
+    const before = this.state.accounts.length;
+    this.state.accounts = this.state.accounts.filter((item) => item.id !== String(id));
+    if (this.state.accounts.length === before) {
+      throw new HttpError(404, 'Esa cuenta no está guardada.', 'accountMissing');
+    }
+    this.persist();
+    this.emit('state');
+    return this.snapshot();
+  }
+
   login({ accountName, password, sharedSecret, remember, autoConnect }) {
     const name = String(accountName || '').trim();
     const pass = String(password || '');
@@ -166,6 +246,10 @@ export class Farm extends EventEmitter {
     // Una sola casilla: recordar implica guardar secretos cifrados y reconectar
     // al abrir; si no, la sesión vive solo en memoria.
     const keep = remember !== false;
+    if (this.state.account.accountName && this.state.account.accountName.toLowerCase() !== name.toLowerCase()) {
+      this.rememberCurrentAccount();
+    }
+    this.state.accounts = this.state.accounts.filter((item) => item.id !== name.toLowerCase());
     this.state.account = {
       accountName: name,
       password: pass || this.state.account.password,
@@ -350,8 +434,10 @@ export class Farm extends EventEmitter {
   }
 
   tick() {
+    let farmed = false;
     for (const game of this.state.games) {
       if (game.status !== 'active') continue;
+      farmed = true;
       game.elapsedSeconds += 1;
       game.totalSeconds += 1;
       if (game.targetSeconds > 0 && game.elapsedSeconds >= game.targetSeconds) {
@@ -369,12 +455,26 @@ export class Farm extends EventEmitter {
         );
       }
     }
+    if (farmed) this.touchStreak();
     this.syncGames();
     if (this.steam.isOnline && Date.now() - this.lastCommitAt > COMMIT_EVERY_MS) {
       this.lastCommitAt = Date.now();
       this.steam.commit();
     }
     if (Date.now() - this.lastPersist > 15000) this.persist();
+    this.emit('state');
+  }
+
+  // Un día cuenta para la racha si el motor reportó al menos un juego.
+  touchStreak() {
+    const stats = this.state.stats;
+    const today = dayKey();
+    if (stats.lastActiveDay === today) return;
+    const yesterday = dayKey(new Date(Date.now() - 86400000));
+    stats.streakDays = stats.lastActiveDay === yesterday ? stats.streakDays + 1 : 1;
+    stats.bestStreak = Math.max(stats.bestStreak, stats.streakDays);
+    stats.lastActiveDay = today;
+    this.persist();
     this.emit('state');
   }
 
@@ -405,7 +505,7 @@ export class Farm extends EventEmitter {
     }));
 
     return {
-      version: '1.0.1',
+      version: '2.0.0',
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
       language: this.state.settings.language,
       account: {
@@ -422,6 +522,16 @@ export class Farm extends EventEmitter {
         error: this.steam.error,
         errorKey: this.steam.errorKey,
         persona: this.steam.persona,
+      },
+      plan: this.state.settings.plan || 'basic',
+      accounts: this.state.accounts.map((account) => ({
+        id: account.id,
+        accountName: account.accountName,
+      })),
+      stats: {
+        streakDays: this.state.stats.streakDays,
+        bestStreak: this.state.stats.bestStreak,
+        lastActiveDay: this.state.stats.lastActiveDay,
       },
       totals: {
         games: games.length,

@@ -4,6 +4,11 @@ const bridge = window.ciberespai;
 const DURATION_CHIPS = [30, 60, 120, 240, 480, 1440, 0];
 const RING_LENGTH = 169.6;
 const PULSE_BARS = 22;
+const PLANS = [
+  { id: 'basic', name: 'BASIC', price: '0 €', period: 'plans.free', accounts: 1, games: 5, remote: false, early: false },
+  { id: 'pro', name: 'PRO', price: '4,99 €', period: 'plans.once', accounts: 3, games: 15, remote: false, early: false },
+  { id: 'premium', name: 'PREMIUM', price: '9,99 €', period: 'plans.once', accounts: 10, games: 30, remote: true, early: true },
+];
 
 let view = null;
 let tables = { es: {} };
@@ -240,6 +245,8 @@ function renderAll() {
   renderGames();
   renderGuard();
   renderLogs();
+  renderPlans();
+  renderAccounts();
 }
 
 function applyState(next) {
@@ -329,6 +336,11 @@ function renderPanel() {
   setValue($('h-session'), formatShort(view.totals.sessionSeconds));
   setValue($('h-total'), formatHuman(view.totals.allTimeSeconds));
 
+  const streak = view.stats?.streakDays || 0;
+  setValue($('h-streak'), String(streak));
+  $('streak-stat').classList.toggle('is-hot', streak > 0);
+  $('streak-stat').title = tr('hero.streakBest', { n: view.stats?.bestStreak || 0 });
+
   renderMeter(pending);
   renderPulse(view.totals.active > 0);
 }
@@ -346,6 +358,139 @@ function renderMeter(pending) {
   const ratio = target ? Math.min(1, next.elapsedSeconds / target) : 0;
   fill.style.width = `${(ratio * 100).toFixed(1)}%`;
   label.textContent = `${Math.round(ratio * 100)}% · ${formatHuman(next.remainingSeconds)}`;
+}
+
+function planCard(plan) {
+  const card = document.createElement('article');
+  card.className = `plan-card${plan.id === 'premium' ? ' is-premium' : ''}`;
+  card.dataset.plan = plan.id;
+
+  const top = document.createElement('div');
+  const badge = document.createElement('span');
+  badge.className = 'plan-badge';
+  badge.dataset.planBadge = '';
+  badge.textContent = tr('plans.current');
+
+  const name = document.createElement('div');
+  name.className = 'plan-name';
+  name.textContent = plan.name;
+
+  const price = document.createElement('div');
+  price.className = 'plan-price';
+  price.textContent = plan.price;
+
+  const period = document.createElement('span');
+  period.className = 'plan-period';
+  period.dataset.planPeriod = '';
+  period.textContent = tr(plan.period);
+  top.append(badge, name, price, period);
+
+  const features = document.createElement('ul');
+  features.className = 'plan-features';
+  const rows = [
+    [plan.accounts === 1 ? tr('plans.f.accounts1') : tr('plans.f.accountsN', { n: plan.accounts }), true],
+    [tr('plans.f.games', { n: plan.games }), true],
+    [tr('plans.f.history'), true],
+    [tr('plans.f.remote'), plan.remote],
+    [tr('plans.f.early'), plan.early],
+    [tr('plans.f.local'), true],
+  ];
+  for (const [text, on] of rows) {
+    const item = document.createElement('li');
+    item.textContent = text;
+    if (!on) item.classList.add('is-off');
+    features.append(item);
+  }
+
+  const cta = document.createElement('button');
+  cta.className = 'ghost-btn plan-cta';
+  cta.dataset.planCta = '';
+  cta.disabled = true;
+
+  card.append(top, features, cta);
+  return card;
+}
+
+async function accountAction(action, id) {
+  const result = await bridge.action(action, { id });
+  if (result?.ok) {
+    if (result.data) applyState(result.data);
+  } else {
+    toast(result?.code ? tr(`err.${result.code}`) : result?.error || tr('err.unexpected'), 'error');
+  }
+}
+
+function renderAccounts() {
+  const box = $('saved-accounts');
+  if (!box) return;
+  box.innerHTML = '';
+
+  const title = document.createElement('div');
+  title.className = 'saved-title';
+  title.textContent = tr('account.savedList');
+  box.append(title);
+
+  const active = view.account?.accountName;
+  if (active) {
+    const row = document.createElement('div');
+    row.className = 'saved-row is-active';
+    const name = document.createElement('b');
+    name.textContent = active;
+    const badge = document.createElement('span');
+    badge.className = 'saved-badge';
+    badge.textContent = tr('account.active');
+    row.append(name, badge);
+    box.append(row);
+  }
+
+  const accounts = view.accounts || [];
+  if (!accounts.length) {
+    const empty = document.createElement('p');
+    empty.className = 'saved-empty';
+    empty.textContent = tr('account.emptySaved');
+    box.append(empty);
+    return;
+  }
+
+  for (const account of accounts) {
+    const row = document.createElement('div');
+    row.className = 'saved-row';
+    const name = document.createElement('b');
+    name.textContent = account.accountName;
+    const actions = document.createElement('div');
+    actions.className = 'saved-actions';
+
+    const use = document.createElement('button');
+    use.className = 'ghost-btn';
+    use.textContent = tr('account.use');
+    use.addEventListener('click', () => accountAction('switchAccount', account.id));
+
+    const remove = document.createElement('button');
+    remove.className = 'ghost-btn danger';
+    remove.textContent = tr('account.remove');
+    remove.addEventListener('click', () => accountAction('removeAccount', account.id));
+
+    actions.append(use, remove);
+    row.append(name, actions);
+    box.append(row);
+  }
+}
+
+function renderPlans() {
+  const grid = $('plan-grid');
+  if (!grid) return;
+  const current = PLANS.some((plan) => plan.id === view.plan) ? view.plan : 'basic';
+  $('plan-current').textContent = current.toUpperCase();
+  grid.innerHTML = '';
+  for (const plan of PLANS) {
+    const card = planCard(plan);
+    const isCurrent = plan.id === current;
+    card.classList.toggle('is-current', isCurrent);
+    card.querySelector('[data-plan-badge]').style.display = isCurrent ? 'inline-flex' : 'none';
+    const cta = card.querySelector('[data-plan-cta]');
+    cta.textContent = tr(isCurrent ? 'plans.ctaCurrent' : 'plans.ctaSoon');
+    grid.append(card);
+  }
 }
 
 function renderPulse(live) {
@@ -890,7 +1035,7 @@ function wire() {
     }
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    const order = ['panel', 'farm', 'historial', 'cuenta', 'acerca'];
+    const order = ['panel', 'farm', 'historial', 'cuenta', 'planes', 'acerca'];
     const index = Number(event.key) - 1;
     if (index >= 0 && index < order.length) showTab(order[index]);
   });

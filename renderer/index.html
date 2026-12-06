@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://cdn.cloudflare.steamstatic.com https://shared.akamai.steamstatic.com https://shared.fastly.steamstatic.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://cdn.cloudflare.steamstatic.com https://shared.akamai.steamstatic.com https://shared.fastly.steamstatic.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Ciberespai</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -75,6 +75,7 @@
           <button class="tab" data-tab="farm" data-i18n="nav.farm">FARM</button>
           <button class="tab" data-tab="historial" data-i18n="nav.history">HISTORIAL</button>
           <button class="tab" data-tab="cuenta" data-i18n="nav.account">CUENTA</button>
+          <button class="tab" data-tab="planes" data-i18n="nav.plans">PLANES</button>
           <button class="tab" data-tab="acerca" data-i18n="nav.about">ACERCA DE</button>
           <span class="tab-glider" id="tab-glider" aria-hidden="true"></span>
         </nav>
@@ -228,6 +229,13 @@
                 <span class="hero-value" id="h-total">0h</span>
                 <span class="hero-label" data-i18n="hero.total">horas acumuladas</span>
               </div>
+              <div class="hero-stat" id="streak-stat">
+                <span class="hero-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 3s.7 3.2-1.2 5.4C9.6 10.8 7 12.1 7 15a5 5 0 0 0 10 0c0-2.3-1.1-3.9-2.2-5.2-.5 1.3-1.4 2.1-2.4 2.6.6-3.2.6-6.4.6-9.4Z" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="hero-value" id="h-streak">0</span>
+                <span class="hero-label" data-i18n="hero.streak">días de racha</span>
+              </div>
             </div>
           </section>
 
@@ -280,6 +288,8 @@
               <button class="ghost-btn" id="logout-btn" data-i18n="account.logout">Desconectar</button>
             </div>
 
+            <div class="saved-accounts" id="saved-accounts"></div>
+
             <div class="account-grid">
               <form id="login-form" class="form">
                 <label class="field">
@@ -322,6 +332,18 @@
                 </div>
               </div>
             </div>
+          </section>
+
+          <section class="view" data-view="planes">
+            <div class="view-head">
+              <div>
+                <h2 data-i18n="plans.title">PLANES</h2>
+                <p data-i18n="plans.sub">Elige cómo quieres apoyar Ciberespai. El motor es local y sin telemetría en todos los planes.</p>
+              </div>
+              <span class="mini-count" id="plan-current">BASIC</span>
+            </div>
+            <div class="plans" id="plan-grid"></div>
+            <p class="plan-note" data-i18n="plans.note">Precios de lanzamiento. La compra y activación de Pro/Premium llegarán con la tienda; Basic seguirá siendo gratis.</p>
           </section>
 
           <section class="view" data-view="acerca">

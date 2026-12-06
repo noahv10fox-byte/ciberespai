@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.0.x | Yes |
+| 2.0.x | Yes |
+| 1.0.x | No |
 
 ## Reporting a vulnerability
 
@@ -31,4 +32,10 @@ Include the version, how the app was installed, what an attacker could do, and t
 
 Passwords, refresh tokens and shared secrets are encrypted with AES-256-GCM. The key lives in Electron's `Local State` file, wrapped with Windows DPAPI for the current user, so another Windows account cannot read it. The headless mode uses the same format (`src/oscrypt.mjs`), which is why both modes can read the same `state.json`.
 
+Saved accounts use the same envelope, one encrypted record per account. Account names, game names, targets and window geometry stay in local files as plaintext metadata; they are not secrets, but anyone with access to the Windows profile can read them. Secrets are never written in plaintext: if encryption is unavailable, the store fails closed instead of falling back.
+
 There is no cloud component: the only outbound traffic is the Steam session and the Steam store search.
+
+## Limits of this model
+
+No local application can be called unbreakable. Someone who controls the Windows session, an administrator, malware already running as that user, or a flaw in Electron, Windows DPAPI or the Steam libraries can still reach the data or the session. Ciberespai reduces the attack surface (sandbox, context isolation, denied permissions, no remote content, allow-listed links, encrypted secrets, pinned patched dependencies) and keeps the remaining risk visible instead of promising zero vulnerabilities.

@@ -23,7 +23,7 @@ Add games, choose a target, and let the engine report them as running — no ser
 
 [![Ciberespai demo: panel, farm and the add-game flow](docs/screenshots/showcase-demo.gif)](https://github.com/noahv10fox-byte/ciberespai/raw/main/docs/showcase.mp4)
 
-<sub>13-second loop of the real app. Full **[36-second tour at 1440p / 60 fps](docs/showcase.mp4)** (17 MB): panel, farm, pause and resume, a live Steam store search, history, account, about and the five languages — recorded with a throwaway demo profile.</sub>
+<sub>12-second loop of the real app. Full **[31-second tour at 1080p / 60 fps](docs/showcase.mp4)** (3.1 MB): panel with the daily streak, farm, history, saved accounts, the Basic plan and the Premium plan — recorded with a throwaway demo profile.</sub>
 
 ## Why
 
@@ -47,12 +47,31 @@ Steam counts playtime in batches while a session reports games as running. Ciber
 - **Window memory** — size, position and maximized state are restored, clamped to the current display.
 - **No framework** — plain HTML, CSS and JavaScript in the renderer.
 - **Exportable history** — completed targets are saved locally and can be exported to CSV.
+- **Daily streak** — every day you farm counts; the panel shows the current run and the best run.
+- **Saved accounts** — keep several Steam accounts encrypted on this computer and switch with one click.
+- **Plans** — Basic is free forever; Pro and Premium are the paid support editions, with their limits and prices visible in the app.
+
+## Plans
+
+The **Plans** tab shows the three support editions and their launch prices:
+
+| Plan | Price | Includes |
+| --- | --- | --- |
+| Basic | Free, forever | 1 account, up to 5 games, exportable history, 100% local |
+| Pro | 4,99 € one-time | 3 accounts, up to 15 games, exportable history, 100% local |
+| Premium | 9,99 € one-time | 10 accounts, up to 30 games, remote panel (soon), early builds |
+
+Basic stays free and fully functional. Pro and Premium are support editions; their purchase and activation will arrive with the store, so the cards are informational for now.
 
 ## Screenshots
 
 | Panel | Farm | History |
 | --- | --- | --- |
 | ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![History](docs/screenshots/history.png) |
+
+| Account | Basic plan | Premium plan |
+| --- | --- | --- |
+| ![Account](docs/screenshots/account.png) | ![Basic](docs/screenshots/plans-basic.png) | ![Premium](docs/screenshots/plans-premium.png) |
 
 <sub>Captured in English with a throwaway demo profile (`--shot-demo`); no real account is involved.</sub>
 
@@ -125,7 +144,8 @@ The first headless start needs an account. Either open the app once on that Wind
 | `--tray` | Starts hidden in the tray. |
 | `--no-tray` / `CIBERESPAI_NO_TRAY=1` | Development only: forces a tray failure to test the minimize fallback. |
 | `--shot=<file.png>` | Captures the window to a PNG and exits. Uses a throwaway profile. |
-| `--shot-view=<tab>` | Opens a tab (`panel`, `farm`, `historial`, `cuenta`, `acerca`). |
+| `--shot-view=<tab>` | Opens a tab (`panel`, `farm`, `historial`, `cuenta`, `planes`, `acerca`). |
+| `--shot-plan=<plan>` | Marks a plan as current in captures (`basic`, `pro`, `premium`). |
 | `--shot-modal=<id>` | Clicks an element before capturing (for example `add-game`). |
 | `--shot-guard` | Shows the Steam Guard block. |
 | `--shot-lang=<code>` | Switches the language before capturing. |
@@ -137,7 +157,7 @@ The first headless start needs an account. Either open the app once on that Wind
 
 | Path | Contents |
 | --- | --- |
-| `%APPDATA%\Ciberespai\data\state.json` | Account name and settings; secrets encrypted with DPAPI (`enc:v1:`). |
+| `%APPDATA%\Ciberespai\data\state.json` | Active account, saved accounts and settings; every secret encrypted with DPAPI (`enc:v1:`). |
 | `%APPDATA%\Ciberespai\data\window.json` | Window size, position and maximized state. |
 | `%APPDATA%\Ciberespai\data\history.jsonl` | Completed targets, kept locally and exported to CSV on demand. |
 | `%APPDATA%\Ciberespai\headless.lock` | PID of the headless instance. |
@@ -146,6 +166,9 @@ The first headless start needs an account. Either open the app once on that Wind
 - There is no telemetry, no crash reporting and no update check.
 - Outbound traffic is limited to Steam (game session) and `store.steampowered.com` (game search and names).
 - The renderer has no Node access: `contextIsolation` is on, `nodeIntegration` is off, the sandbox is enabled, and everything goes through a small preload bridge. External links are limited to HTTPS on known hosts.
+- The renderer denies every browser permission (camera, microphone, notifications, clipboard), blocks webviews, and DevTools are disabled in packaged builds.
+- Saved accounts use the same AES-256-GCM envelope as the active account; a single saved account can be removed without touching the others.
+- Dependency overrides pin the Steam stack to patched `adm-zip`, `protobufjs` and `tar` releases. `bun audit` still reports advisories in the Electron Builder toolchain, which only runs while packaging — not in the shipped app.
 
 ## Languages
 

@@ -23,7 +23,7 @@ Añade juegos, elige un objetivo y deja que el motor los reporte como en ejecuci
 
 [![Demo de Ciberespai: panel, farm y flujo de añadir juego](docs/screenshots/showcase-demo.gif)](https://github.com/noahv10fox-byte/ciberespai/raw/main/docs/showcase.mp4)
 
-<sub>Bucle de 13 segundos de la app real. Recorrido completo de **[36 segundos a 1440p / 60 fps](docs/showcase.mp4)** (17 MB): panel, farm, pausa y reanudación, búsqueda real en la tienda de Steam, historial, cuenta, acerca y los cinco idiomas — grabado con un perfil de demo desechable.</sub>
+<sub>Bucle de 12 segundos de la app real. Recorrido completo de **[31 segundos a 1080p / 60 fps](docs/showcase.mp4)** (3,1 MB): panel con la racha diaria, farm, historial, cuentas guardadas, el plan Basic y el plan Premium — grabado con un perfil de demo desechable.</sub>
 
 ## Por qué
 
@@ -47,12 +47,31 @@ Steam apunta las horas por lotes mientras una sesión reporta juegos en ejecuci�
 - **Memoria de ventana** — tamaño, posición y maximizado se restauran ajustados a la pantalla actual.
 - **Sin framework** — HTML, CSS y JavaScript planos en el renderer.
 - **Historial exportable** — los objetivos completados se guardan en local y se pueden exportar a CSV.
+- **Racha diaria** — cada día que farmeas cuenta; el panel muestra la racha actual y la mejor racha.
+- **Cuentas guardadas** — guarda varias cuentas de Steam cifradas en este equipo y cambia con un clic.
+- **Planes** — Basic es gratis para siempre; Pro y Premium son las ediciones de apoyo, con sus límites y precios visibles en la app.
+
+## Planes
+
+La pestaña **Planes** muestra las tres ediciones de apoyo y sus precios de lanzamiento:
+
+| Plan | Precio | Incluye |
+| --- | --- | --- |
+| Basic | Gratis, para siempre | 1 cuenta, hasta 5 juegos, historial exportable, 100% local |
+| Pro | 4,99 € pago único | 3 cuentas, hasta 15 juegos, historial exportable, 100% local |
+| Premium | 9,99 € pago único | 10 cuentas, hasta 30 juegos, panel remoto (próximamente), builds anticipadas |
+
+Basic sigue siendo gratis y funcional. Pro y Premium son ediciones de apoyo; su compra y activación llegarán con la tienda, así que de momento las tarjetas son informativas.
 
 ## Capturas
 
 | Panel | Farm | Historial |
 | --- | --- | --- |
 | ![Panel](docs/screenshots/panel.png) | ![Farm](docs/screenshots/farm.png) | ![Historial](docs/screenshots/history.png) |
+
+| Cuenta | Plan Basic | Plan Premium |
+| --- | --- | --- |
+| ![Cuenta](docs/screenshots/account.png) | ![Basic](docs/screenshots/plans-basic.png) | ![Premium](docs/screenshots/plans-premium.png) |
 
 <sub>Capturadas en inglés con un perfil de demo desechable (`--shot-demo`); sin ninguna cuenta real.</sub>
 
@@ -125,7 +144,8 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 | `--tray` | Arranca oculto en la bandeja. |
 | `--no-tray` / `CIBERESPAI_NO_TRAY=1` | Solo desarrollo: fuerza un fallo de bandeja para probar el respaldo de minimizar. |
 | `--shot=<archivo.png>` | Captura la ventana a un PNG y sale. Usa un perfil desechable. |
-| `--shot-view=<pestaña>` | Abre una pestaña (`panel`, `farm`, `historial`, `cuenta`, `acerca`). |
+| `--shot-view=<pestaña>` | Abre una pestaña (`panel`, `farm`, `historial`, `cuenta`, `planes`, `acerca`). |
+| `--shot-plan=<plan>` | Marca un plan como actual en las capturas (`basic`, `pro`, `premium`). |
 | `--shot-modal=<id>` | Pulsa un elemento antes de capturar (por ejemplo `add-game`). |
 | `--shot-guard` | Muestra el bloque de Steam Guard. |
 | `--shot-lang=<código>` | Cambia el idioma antes de capturar. |
@@ -137,7 +157,7 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 
 | Ruta | Contenido |
 | --- | --- |
-| `%APPDATA%\Ciberespai\data\state.json` | Nombre de cuenta y ajustes; los secretos van cifrados con DPAPI (`enc:v1:`). |
+| `%APPDATA%\Ciberespai\data\state.json` | Cuenta activa, cuentas guardadas y ajustes; todos los secretos van cifrados con DPAPI (`enc:v1:`). |
 | `%APPDATA%\Ciberespai\data\window.json` | Tamaño, posición y maximizado de la ventana. |
 | `%APPDATA%\Ciberespai\data\history.jsonl` | Objetivos completados, guardados en local y exportables a CSV. |
 | `%APPDATA%\Ciberespai\headless.lock` | PID de la instancia sin ventana. |
@@ -146,6 +166,9 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 - No hay telemetría, ni informes de fallos, ni comprobación de actualizaciones.
 - El tráfico saliente se limita a Steam (sesión de juego) y a `store.steampowered.com` (búsqueda de juegos y nombres).
 - El renderer no tiene acceso a Node: `contextIsolation` activo, `nodeIntegration` desactivado, sandbox activado y todo pasa por un preload pequeño. Los enlaces externos se limitan a HTTPS en hosts conocidos.
+- El renderer deniega todos los permisos del navegador (cámara, micrófono, notificaciones, portapapeles), bloquea webviews y desactiva DevTools en la compilación empaquetada.
+- Las cuentas guardadas usan el mismo sobre AES-256-GCM que la cuenta activa; se puede quitar una cuenta sin tocar las demás.
+- Los overrides de dependencias fijan la pila de Steam a versiones corregidas de `adm-zip`, `protobufjs` y `tar`. `bun audit` sigue avisando de la cadena de Electron Builder, que solo se ejecuta al empaquetar, no en la app distribuida.
 
 ## Idiomas
 

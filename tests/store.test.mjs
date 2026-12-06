@@ -122,6 +122,35 @@ describe('store secrets', () => {
     expect(raw.account.remember).toBe(false);
   });
 
+  test('saves and loads additional accounts with encrypted secrets', async () => {
+    const dir = tempDir();
+    initStore(dir, fakeCipher());
+    const state = withSecrets(createEmptyState());
+    state.account.accountName = 'main';
+    state.accounts = [
+      {
+        id: 'alt',
+        accountName: 'Alt',
+        password: 'alt-pass',
+        refreshToken: 'alt-token',
+        sharedSecret: 'alt-secret',
+        remember: true,
+        autoConnect: true,
+      },
+    ];
+
+    await saveState(state);
+
+    const raw = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+    expect(raw.accounts[0].password.startsWith('enc:v1:')).toBe(true);
+    expect(raw.accounts[0].refreshToken.startsWith('enc:v1:')).toBe(true);
+
+    const loaded = await loadState();
+    expect(loaded.accounts[0].accountName).toBe('Alt');
+    expect(loaded.accounts[0].password).toBe('alt-pass');
+    expect(loaded.accounts[0].refreshToken).toBe('alt-token');
+  });
+
   test('re-encrypts plaintext secrets once encryption is available', async () => {
     const dir = tempDir();
     initStore(dir, fakeCipher());

@@ -29,7 +29,14 @@ const EMPTY = {
   },
   settings: {
     language: 'es',
+    plan: 'basic',
   },
+  stats: {
+    streakDays: 0,
+    bestStreak: 0,
+    lastActiveDay: '',
+  },
+  accounts: [],
   games: [],
 };
 
@@ -110,9 +117,12 @@ function readStateObject() {
 function storedSecrets() {
   const raw = readStateObject();
   return {
-    password: raw?.account?.password,
-    refreshToken: raw?.account?.refreshToken,
-    sharedSecret: raw?.account?.sharedSecret,
+    active: {
+      password: raw?.account?.password,
+      refreshToken: raw?.account?.refreshToken,
+      sharedSecret: raw?.account?.sharedSecret,
+    },
+    accounts: Array.isArray(raw?.accounts) ? raw.accounts : [],
   };
 }
 
@@ -164,12 +174,29 @@ export async function loadState() {
       decodeSecret(stored.refreshToken),
       decodeSecret(stored.sharedSecret),
     ]);
+    const savedAccounts = Array.isArray(raw.accounts) ? raw.accounts : [];
+    const accounts = await Promise.all(
+      savedAccounts.map(async (account) => ({
+        ...account,
+        password: await decodeSecret(account.password),
+        refreshToken: await decodeSecret(account.refreshToken),
+        sharedSecret: await decodeSecret(account.sharedSecret),
+      })),
+    );
     const state = {
       account: { ...EMPTY.account, ...stored, password, refreshToken, sharedSecret },
       settings: { ...EMPTY.settings, ...(raw.settings || {}) },
+      stats: { ...EMPTY.stats, ...(raw.stats || {}) },
+      accounts,
       games: Array.isArray(raw.games) ? raw.games : [],
     };
-    const hasPlaintext = [stored.password, stored.refreshToken, stored.sharedSecret].some(
+    const plaintextValues = [
+      stored.password,
+      stored.refreshToken,
+      stored.sharedSecret,
+      ...savedAccounts.flatMap((account) => [account.password, account.refreshToken, account.sharedSecret]),
+    ];
+    const hasPlaintext = plaintextValues.some(
       (value) => typeof value === 'string' && value && !isEncrypted(value),
     );
     if (hasPlaintext && (await encryptionAvailable())) {
@@ -188,18 +215,48 @@ export async function saveState(state) {
   // Sin «recordar» los secretos viven solo en memoria: se escriben vacíos para
   // que un cierre o un guardado periódico no los deje en disco.
   const keepSecrets = state.account.remember !== false;
-  const previous = keepSecrets ? storedSecrets() : {};
+  const previous = keepSecrets ? storedSecrets() : { active: {}, accounts: [] };
   // Una sola consulta de disponibilidad por guardado: encodeSecret se llama
   // una vez por secreto y no hace falta preguntar tres veces.
   const available = await encryptionAvailable();
   const [password, refreshToken, sharedSecret] = await Promise.all([
-    encodeSecret(keepSecrets ? state.account.password : '', previous.password, available),
-    encodeSecret(keepSecrets ? state.account.refreshToken : '', previous.refreshToken, available),
-    encodeSecret(keepSecrets ? state.account.sharedSecret : '', previous.sharedSecret, available),
+    encodeSecret(keepSecrets ? state.account.password : '', previous.active?.password, available),
+    encodeSecret(keepSecrets ? state.account.refreshToken : '', previous.active?.refreshToken, available),
+    encodeSecret(keepSecrets ? state.account.sharedSecret : '', previous.active?.sharedSecret, available),
   ]);
+  const savedAccounts = Array.isArray(state.accounts) ? state.accounts : [];
+  const accounts = await Promise.all(
+    savedAccounts.map(async (account) => {
+      const prev = previous.accounts.find((item) => item.id === account.id) || {};
+      const remember = account.remember !== false;
+      const [savedPassword, savedToken, savedSecret] = await Promise.all([
+        encodeSecret(remember ? account.password : '', prev.password, available),
+        encodeSecret(remember ? account.refreshToken : '', prev.refreshToken, available),
+        encodeSecret(remember ? account.sharedSecret : '', prev.sharedSecret, available),
+      ]);
+      return {
+        id: account.id,
+        accountName: account.accountName,
+        password: savedPassword,
+        refreshToken: savedToken,
+        sharedSecret: savedSecret,
+        remember,
+        autoConnect: account.autoConnect !== false,
+      };
+    }),
+  );
   const payload = {
     account: { ...state.account, password, refreshToken, sharedSecret },
-    settings: { language: state.settings?.language || 'es' },
+    settings: {
+      language: state.settings?.language || 'es',
+      plan: state.settings?.plan || 'basic',
+    },
+    stats: {
+      streakDays: Number(state.stats?.streakDays) || 0,
+      bestStreak: Number(state.stats?.bestStreak) || 0,
+      lastActiveDay: typeof state.stats?.lastActiveDay === 'string' ? state.stats.lastActiveDay : '',
+    },
+    accounts,
     games: state.games.map((g) => ({
       appid: g.appid,
       name: g.name,
