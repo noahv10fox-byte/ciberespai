@@ -1067,6 +1067,50 @@ a {
   gap: 22px;
   align-items: center;
   padding: 4px 0 18px;
+  perspective: 1200px;
+}
+
+.panel-grid > * {
+  transform-style: preserve-3d;
+  animation: panel-in 0.7s var(--ease) both;
+}
+
+.panel-grid > :nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: rotateX(12deg) translateZ(-60px);
+  }
+  to {
+    opacity: 1;
+    transform: rotateX(0deg) translateZ(0);
+  }
+}
+
+.emblem-stage {
+  transform-style: preserve-3d;
+}
+
+.emblem {
+  transform: translateZ(20px);
+  transition: transform 0.4s var(--ease);
+}
+
+.emblem-stage:hover .emblem {
+  transform: translateZ(32px) rotateY(6deg);
+}
+
+.status-card {
+  transform: translateZ(0);
+  transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease);
+}
+
+.status-card:hover {
+  transform: translateZ(12px) rotateX(-2deg);
+  box-shadow: var(--shadow-lg);
 }
 
 .emblem-wrap {

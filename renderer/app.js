@@ -1392,16 +1392,20 @@ async function boot() {
 function connectEvents() {
   bridge.onState((snapshot) => applyState(snapshot));
   bridge.onLog((entry) => {
-    const log = $('log');
-    const line = logLine(entry);
-    line.classList.add('is-fresh');
-    setTimeout(() => line.classList.remove('is-fresh'), 1900);
-    log.appendChild(line);
-    while (log.children.length > 200) log.firstChild.remove();
-    log.scrollTop = log.scrollHeight;
     if (view && view.logs) view.logs.push(entry);
+    const q = logFilter.trim().toLowerCase();
+    const matches = !q || (logText(entry) || '').toLowerCase().includes(q);
+    const log = $('log');
+    if (matches) {
+      const line = logLine(entry);
+      line.classList.add('is-fresh');
+      setTimeout(() => line.classList.remove('is-fresh'), 1900);
+      log.appendChild(line);
+      while (log.children.length > 200) log.firstChild.remove();
+      log.scrollTop = log.scrollHeight;
+    }
     if (view) $('log-count').textContent = tr('log.events', { n: view.logs.length });
-    $('log-empty').classList.add('is-hidden');
+    $('log-empty').classList.toggle('is-hidden', log.children.length > 0);
   });
 }
 
