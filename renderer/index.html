@@ -98,8 +98,9 @@
 
       <div class="workspace">
         <aside class="rail">
-          <div class="rail-group">
-            <div class="rail-title" data-i18n="rail.system">SISTEMA</div>
+          <div class="rail-group collapsible is-open">
+            <div class="rail-title collapsible-toggle" data-i18n="rail.system">SISTEMA</div>
+            <div class="collapsible-body">
             <div class="rail-item">
               <span class="rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h4l2-3 2 6 2-3h6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
               <span data-i18n="rail.steam">Steam</span><b id="rail-steam">Off</b>
@@ -116,22 +117,27 @@
               <span class="rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 7v5l3 2" stroke-linecap="round"/><circle cx="12" cy="12" r="8.5"/></svg></span>
               <span data-i18n="rail.uptime">Encendido</span><b id="rail-uptime">00:00</b>
             </div>
+            </div>
           </div>
 
-          <div class="rail-group">
-            <div class="rail-title" data-i18n="rail.account">CUENTA</div>
+          <div class="rail-group collapsible is-open">
+            <div class="rail-title collapsible-toggle" data-i18n="rail.account">CUENTA</div>
+            <div class="collapsible-body">
             <div class="rail-account">
               <span class="avatar" id="rail-avatar">?</span>
               <b id="rail-account">sin cuenta</b>
             </div>
             <button class="rail-btn" id="rail-connect" data-i18n="rail.connect">Conectar</button>
+            </div>
           </div>
 
-          <div class="rail-group">
-            <div class="rail-title" data-i18n="rail.goals">OBJETIVOS</div>
+          <div class="rail-group collapsible is-open">
+            <div class="rail-title collapsible-toggle" data-i18n="rail.goals">OBJETIVOS</div>
+            <div class="collapsible-body">
             <div class="rail-item"><span data-i18n="rail.active">Activos</span><b id="rail-goals">0</b></div>
             <div class="rail-item"><span data-i18n="rail.done">Completos</span><b id="rail-done">0</b></div>
             <div class="rail-item"><span data-i18n="rail.total">Acumulado</span><b id="rail-total">0h</b></div>
+            </div>
           </div>
 
           <div class="rail-foot">

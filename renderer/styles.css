@@ -231,11 +231,16 @@ a {
 
 .splash-glow {
   position: absolute;
-  width: 640px;
-  height: 640px;
+  width: 720px;
+  height: 720px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.2), transparent 62%);
-  animation: breathe 5s ease-in-out infinite;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.35), rgba(167, 139, 250, 0.12) 40%, transparent 68%);
+  animation: breathe 4s ease-in-out infinite, glow-spin 12s linear infinite;
+  filter: blur(2px);
+}
+
+@keyframes glow-spin {
+  to { transform: rotate(360deg) scale(1.05); }
 }
 
 @keyframes breathe {
@@ -254,10 +259,24 @@ a {
   animation: fade-up 0.8s var(--ease) both;
 }
 
+.splash-inner {
+  perspective: 900px;
+  transform-style: preserve-3d;
+}
+
 .splash-emblem {
-  width: 200px;
-  height: 200px;
-  filter: drop-shadow(0 0 26px rgba(59, 130, 246, 0.55));
+  width: 220px;
+  height: 220px;
+  filter: drop-shadow(0 0 40px rgba(59, 130, 246, 0.75));
+  animation: emblem-3d 6s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+
+@keyframes emblem-3d {
+  0%, 100% { transform: rotateY(0deg) rotateX(0deg) translateZ(0); }
+  25% { transform: rotateY(18deg) rotateX(8deg) translateZ(30px); }
+  50% { transform: rotateY(0deg) rotateX(-6deg) translateZ(10px); }
+  75% { transform: rotateY(-18deg) rotateX(8deg) translateZ(30px); }
 }
 
 .ring-a {
@@ -721,6 +740,8 @@ a {
   flex: 1 1 auto;
   display: flex;
   min-height: 0;
+  perspective: 1400px;
+  transform-style: preserve-3d;
 }
 
 /* ---------- rail ---------- */
@@ -912,7 +933,11 @@ a {
 @keyframes view-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: rotateY(18deg) rotateX(8deg) translateY(30px) translateZ(-80px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: rotateY(0) rotateX(0) translateY(0) translateZ(0) scale(1);
   }
 }
 
@@ -1057,6 +1082,39 @@ a {
   color: #fff;
   border-color: rgba(255, 95, 122, 0.5);
   background: rgba(255, 95, 122, 0.1);
+}
+
+/* ---------- collapsible panels ---------- */
+.collapsible .collapsible-toggle {
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  padding-right: 18px;
+}
+.collapsible .collapsible-toggle::after {
+  content: '▾';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: transform 0.3s var(--ease);
+  color: var(--muted);
+}
+.collapsible:not(.is-open) .collapsible-toggle::after {
+  transform: translateY(-50%) rotate(-90deg);
+}
+.collapsible .collapsible-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.35s var(--ease), opacity 0.35s var(--ease);
+  opacity: 1;
+}
+.collapsible .collapsible-body > * {
+  overflow: hidden;
+}
+.collapsible:not(.is-open) .collapsible-body {
+  grid-template-rows: 0fr;
+  opacity: 0.35;
 }
 
 /* ---------- panel ---------- */
@@ -1485,7 +1543,11 @@ a {
 @keyframes card-in {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.985);
+    transform: rotateX(25deg) translateY(40px) translateZ(-60px) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: rotateX(0deg) translateY(0) translateZ(0) scale(1);
   }
 }
 

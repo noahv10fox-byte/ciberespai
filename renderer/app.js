@@ -1149,6 +1149,12 @@ function wire() {
 
   window.addEventListener('resize', moveGlider);
 
+  document.querySelectorAll('.collapsible .collapsible-toggle').forEach((toggle) => {
+    toggle.addEventListener('click', () => {
+      toggle.closest('.collapsible')?.classList.toggle('is-open');
+    });
+  });
+
   $('add-game').addEventListener('click', () => openModal('modal-add'));
   $('empty-add').addEventListener('click', () => openModal('modal-add'));
 
