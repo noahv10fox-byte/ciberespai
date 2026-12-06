@@ -58,12 +58,12 @@ The renderer never imports Node modules. `preload.cjs` exposes exactly six thing
   "accounts": [{ "id": "alt", "accountName": "Alt", "password": "enc:v1:…",
                  "refreshToken": "enc:v1:…", "sharedSecret": "enc:v1:…",
                  "remember": true, "autoConnect": true }],
-  "games": [{ "appid": 440, "name": "Team Fortress 2", "targetSeconds": 3600,
+  "games": [{ "appid": 440, "name": "enc:v1:…", "targetSeconds": 3600,
               "elapsedSeconds": 120, "totalSeconds": 8000 }]
 }
 ```
 
-Secrets are encrypted with AES-256-GCM. Electron uses `safeStorage`, which keeps its key in `Local State` wrapped by Windows DPAPI; headless mode (`src/oscrypt.mjs`) reproduces the same `v10` format with DPAPI directly, so both can read the same file. Writes are chained (`this.saving`) so two saves never interleave, and a failed save becomes a history entry instead of crashing the engine.
+Secrets and game names are encrypted with AES-256-GCM. Electron uses `safeStorage`, which keeps its key in `Local State` wrapped by Windows DPAPI; headless mode (`src/oscrypt.mjs`) reproduces the same `v10` format with DPAPI directly, so both can read the same file. Writes are chained (`this.saving`) so two saves never interleave, and a failed save becomes a history entry instead of crashing the engine. `history.jsonl` stores one encrypted envelope per line (`{ "enc": "enc:v1:…" }`); it is decrypted only in memory, and the CSV export is generated from those decrypted entries. Legacy plaintext names and history lines are re-encrypted on load.
 
 `window.json` stores `{ bounds, maximized }`. On launch the bounds are matched against the display with the largest intersection, clamped to its work area, and rejected if fewer than 120×80 px would be visible. The maximized flag is tracked from window events because Windows stops reporting a minimized window as maximized.
 
@@ -94,4 +94,4 @@ History entries store keys rather than sentences, so switching language repaints
 - One Steam session at a time; 30 games is the engine's ceiling.
 - Only Windows: DPAPI, `tasklist`/`taskkill` helpers and the tray behaviour are Windows-specific.
 - No auto-update: distributing a new zip is the update mechanism.
-- `bun test` covers secret storage, saved accounts, Steam session wiring, history and translation tables; the live Steam flow still depends on credentials and is verified by hand.
+- `bun test` covers secret storage, game-name and history encryption, switching/removing saved accounts, Steam session wiring, history and translation tables; the live Steam flow still depends on credentials and is verified by hand.

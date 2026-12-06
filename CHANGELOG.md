@@ -2,6 +2,17 @@
 
 All notable changes to Ciberespai are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Tests for switching and removing saved accounts, including what is written to disk after each operation.
+
+### Security
+
+- Game names in `state.json` and every completed-target entry in `history.jsonl` are now encrypted at rest with the same AES-256-GCM envelope as credentials. History is encrypted when appended and decrypted only in memory to build the CSV export; without the key the file cannot be read.
+- Plaintext game names and legacy history lines (current and rotated) are migrated to ciphertext on load. If encryption is unavailable, game names and history fail closed instead of falling back to plaintext.
+
 ## [2.0.0] — 2026-12-06
 
 ### Added

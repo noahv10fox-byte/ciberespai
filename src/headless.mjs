@@ -2,7 +2,7 @@ import { readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Farm } from './farm.mjs';
 import { formatLogEntry } from './i18n.mjs';
-import { initHistory } from './history.mjs';
+import { flushHistory, initHistory, migrateHistory } from './history.mjs';
 import { createWindowsCipher } from './oscrypt.mjs';
 import { getDataDir, initStore, loadState } from './store.mjs';
 
@@ -12,8 +12,10 @@ import { getDataDir, initStore, loadState } from './store.mjs';
 const roaming = process.env.APPDATA || join(process.env.USERPROFILE || '.', 'AppData', 'Roaming');
 const userData = process.env.CIBERESPAI_USER_DATA || join(roaming, 'Ciberespai');
 
-initStore(process.env.CIBERESPAI_DATA_DIR || join(userData, 'data'), createWindowsCipher(userData));
-initHistory(process.env.CIBERESPAI_DATA_DIR || join(userData, 'data'));
+const dataDir = process.env.CIBERESPAI_DATA_DIR || join(userData, 'data');
+const cipher = createWindowsCipher(userData);
+initStore(dataDir, cipher);
+initHistory(dataDir, cipher);
 
 // Una sola instancia: una segunda sesión expulsaría a la que está farmeando.
 // El cerrojo es un archivo con el PID que se refresca cada minuto. No bloquea el
@@ -87,6 +89,7 @@ process.on('exit', () => {
 });
 
 const farm = new Farm(await loadState());
+migrateHistory().catch(() => {});
 
 // Las entradas llegan como clave traducible: se pintan en el idioma guardado
 // para que la consola siga mostrando texto legible y no `[object Object]`.
@@ -140,10 +143,26 @@ function shutdown() {
   if (stopping) return;
   stopping = true;
   console.log('[headless] Parando y guardando el estado…');
-  farm.persist().finally(() => {
-    farm.steam.logOut();
-    process.exit(0);
+  // El tick deja de completar objetivos antes de vaciar la cola: el último
+  // objetivo pudo terminar justo antes de la señal y su escritura cifrada aún
+  // está pendiente.
+  farm.dispose();
+  let deadline = null;
+  let timedOut = false;
+  const timeout = new Promise((resolve) => {
+    deadline = setTimeout(() => {
+      timedOut = true;
+      resolve();
+    }, 3000);
   });
+  Promise.race([Promise.all([farm.persist(), flushHistory()]), timeout])
+    .catch((err) => console.error('[headless] Error al guardar:', err))
+    .finally(() => {
+      clearTimeout(deadline);
+      if (timedOut) console.error('[headless] El guardado tardó demasiado; se cierra igualmente.');
+      farm.steam.logOut();
+      process.exit(0);
+    });
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown);

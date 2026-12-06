@@ -106,12 +106,19 @@ export class Farm extends EventEmitter {
       this.pushLog({ key: 'log.commitEvery', vars: { ms: COMMIT_EVERY_MS } }, 'info');
     }
 
-    setInterval(() => this.tick(), 1000);
+    this.tickTimer = setInterval(() => this.tick(), 1000);
 
     const account = this.state.account;
     if (account.autoConnect !== false && account.accountName && (account.password || account.refreshToken)) {
       setTimeout(() => this.connect(), 700);
     }
+  }
+
+  // Detiene el temporizador y los listeners (tests y cierres limpios).
+  dispose() {
+    clearInterval(this.tickTimer);
+    this.steam.removeAllListeners();
+    this.removeAllListeners();
   }
 
   get language() {
@@ -442,7 +449,9 @@ export class Farm extends EventEmitter {
       game.totalSeconds += 1;
       if (game.targetSeconds > 0 && game.elapsedSeconds >= game.targetSeconds) {
         game.status = 'done';
-        appendHistory({
+        // El historial se cifra antes de tocar el disco; si el cifrador no
+        // está disponible, appendHistory no escribe nada (fail-closed).
+        void appendHistory({
           appid: game.appid,
           name: game.name,
           action: 'done',

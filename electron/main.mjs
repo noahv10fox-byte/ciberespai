@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Farm } from '../src/farm.mjs';
 import { DEFAULT_LANGUAGE, LANGUAGES, dictionaries, translate } from '../src/i18n.mjs';
-import { initHistory, writeHistoryExport } from '../src/history.mjs';
+import { flushHistory, initHistory, migrateHistory, writeHistoryExport } from '../src/history.mjs';
 import { initStore, loadState } from '../src/store.mjs';
 import { searchApps } from '../src/steamstore.mjs';
 
@@ -59,8 +59,9 @@ import { searchApps } from '../src/steamstore.mjs';
   // credenciales de Steam ni el estado real guardados en este equipo.
   const TEMP_PROFILE_DIR = TEMP_PROFILE ? mkdtempSync(join(tmpdir(), 'ciberespai-shot-')) : '';
   if (TEMP_PROFILE_DIR) app.setPath('userData', TEMP_PROFILE_DIR);
-  const DATA_DIR = initStore(join(app.getPath('userData'), 'data'), secretCipher());
-  initHistory(DATA_DIR);
+  const CIPHER = secretCipher();
+  const DATA_DIR = initStore(join(app.getPath('userData'), 'data'), CIPHER);
+  initHistory(DATA_DIR, CIPHER);
 
 migrateLegacyState();
 
@@ -587,7 +588,7 @@ function registerIpc() {
       const result =
         win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-      writeHistoryExport(result.filePath);
+      await writeHistoryExport(result.filePath);
       farm?.pushLog({ key: 'history.exported', vars: { path: result.filePath } }, 'ok');
       return { ok: true, path: result.filePath };
     } catch (err) {
@@ -635,6 +636,8 @@ async function boot() {
 
   if (SEED_DEMO) seedShotDemoState();
   farm = new Farm(await loadState());
+  // El historial de versiones anteriores se cifra en segundo plano al arrancar.
+  migrateHistory().catch(() => {});
   if (SHOT_PLAN && ['basic', 'pro', 'premium'].includes(SHOT_PLAN)) farm.state.settings.plan = SHOT_PLAN;
   if (SEED_DEMO) seedShotDemoSession();
   registerIpc();
@@ -663,10 +666,25 @@ async function boot() {
     event.preventDefault();
     if (flushStarted) return;
     flushStarted = true;
+    // El motor deja de completar objetivos nuevos mientras se vacía la cola;
+    // luego se esperan el estado y el historial cifrado. El último objetivo
+    // pudo completarse en el tick inmediatamente anterior al cierre y su
+    // append aún estar cifrando.
+    safe('dispose', () => farm?.dispose());
     const saving = farm ? farm.persist() : Promise.resolve();
-    Promise.race([saving, new Promise((resolve) => setTimeout(resolve, 1500))])
-      .catch((err) => console.error('persist failed:', err))
+    let deadline = null;
+    let timedOut = false;
+    const timeout = new Promise((resolve) => {
+      deadline = setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, 3000);
+    });
+    Promise.race([Promise.all([saving, flushHistory()]), timeout])
+      .catch((err) => console.error('flush failed:', err))
       .finally(() => {
+        clearTimeout(deadline);
+        if (timedOut) console.error('flush timed out; quitting anyway');
         quitFlushed = true;
         app.quit();
       });

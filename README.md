@@ -157,12 +157,13 @@ The first headless start needs an account. Either open the app once on that Wind
 
 | Path | Contents |
 | --- | --- |
-| `%APPDATA%\Ciberespai\data\state.json` | Active account, saved accounts and settings; every secret encrypted with DPAPI (`enc:v1:`). |
+| `%APPDATA%\Ciberespai\data\state.json` | Active account, saved accounts, settings and game names; every secret and game name encrypted with DPAPI (`enc:v1:`). |
 | `%APPDATA%\Ciberespai\data\window.json` | Window size, position and maximized state. |
-| `%APPDATA%\Ciberespai\data\history.jsonl` | Completed targets, kept locally and exported to CSV on demand. |
+| `%APPDATA%\Ciberespai\data\history.jsonl` | Completed targets, encrypted at rest and exported to CSV on demand. |
 | `%APPDATA%\Ciberespai\headless.lock` | PID of the headless instance. |
 
 - Passwords, refresh tokens and shared secrets are encrypted with AES-256-GCM using the key that Electron keeps in `Local State`, wrapped by Windows DPAPI for the current user.
+- Game names in `state.json` and every history entry use the same envelope. Without the key the history file cannot be read; CSV is built in memory only when you export, and nothing sensitive is written in plaintext.
 - There is no telemetry, no crash reporting and no update check.
 - Outbound traffic is limited to Steam (game session) and `store.steampowered.com` (game search and names).
 - The renderer has no Node access: `contextIsolation` is on, `nodeIntegration` is off, the sandbox is enabled, and everything goes through a small preload bridge. External links are limited to HTTPS on known hosts.

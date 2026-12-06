@@ -157,12 +157,13 @@ El primer arranque sin ventana necesita una cuenta. O abres la app una vez en es
 
 | Ruta | Contenido |
 | --- | --- |
-| `%APPDATA%\Ciberespai\data\state.json` | Cuenta activa, cuentas guardadas y ajustes; todos los secretos van cifrados con DPAPI (`enc:v1:`). |
+| `%APPDATA%\Ciberespai\data\state.json` | Cuenta activa, cuentas guardadas, ajustes y nombres de juegos; todos los secretos y nombres van cifrados con DPAPI (`enc:v1:`). |
 | `%APPDATA%\Ciberespai\data\window.json` | Tamaño, posición y maximizado de la ventana. |
-| `%APPDATA%\Ciberespai\data\history.jsonl` | Objetivos completados, guardados en local y exportables a CSV. |
+| `%APPDATA%\Ciberespai\data\history.jsonl` | Objetivos completados, cifrados en reposo y exportables a CSV. |
 | `%APPDATA%\Ciberespai\headless.lock` | PID de la instancia sin ventana. |
 
 - Contraseña, refresh token y shared secret se cifran con AES-256-GCM usando la clave que Electron guarda en `Local State`, envuelta con DPAPI del usuario actual.
+- Los nombres de juegos en `state.json` y cada entrada del historial usan el mismo sobre. Sin la clave no se puede leer el historial; el CSV se genera en memoria solo al exportar y nada sensible se escribe en texto plano.
 - No hay telemetría, ni informes de fallos, ni comprobación de actualizaciones.
 - El tráfico saliente se limita a Steam (sesión de juego) y a `store.steampowered.com` (búsqueda de juegos y nombres).
 - El renderer no tiene acceso a Node: `contextIsolation` activo, `nodeIntegration` desactivado, sandbox activado y todo pasa por un preload pequeño. Los enlaces externos se limitan a HTTPS en hosts conocidos.

@@ -15,7 +15,8 @@ Include the version, how the app was installed, what an attacker could do, and t
 
 ## What is in scope
 
-- Leaks of stored secrets (Steam password, refresh token, shared secret) outside `%APPDATA%\Ciberespai`.
+- Leaks of stored secrets (Steam password, refresh token, shared secret), game names or history outside `%APPDATA%\Ciberespai`.
+- Reading `history.jsonl`, its rotated copy or stored game names without the decryption key.
 - Escaping the renderer sandbox (`contextIsolation`, no `nodeIntegration`, preload bridge).
 - Ways for a malicious page or file to make the engine report games or read data.
 - Privilege escalation, command injection through the environment variables or `.cmd` scripts.
@@ -32,7 +33,7 @@ Include the version, how the app was installed, what an attacker could do, and t
 
 Passwords, refresh tokens and shared secrets are encrypted with AES-256-GCM. The key lives in Electron's `Local State` file, wrapped with Windows DPAPI for the current user, so another Windows account cannot read it. The headless mode uses the same format (`src/oscrypt.mjs`), which is why both modes can read the same `state.json`.
 
-Saved accounts use the same envelope, one encrypted record per account. Account names, game names, targets and window geometry stay in local files as plaintext metadata; they are not secrets, but anyone with access to the Windows profile can read them. Secrets are never written in plaintext: if encryption is unavailable, the store fails closed instead of falling back.
+Saved accounts use the same envelope, one encrypted record per account. Game names in `state.json` and every completed-target entry in `history.jsonl` (including the rotated file) are encrypted too: the history file cannot be read without the key, and the CSV is generated in memory only when you ask for an export. Account names, targets and window geometry remain plaintext metadata. Secrets and game names never fall back to plaintext: if encryption is unavailable, the store fails closed, and history appends are skipped instead of being written in the clear.
 
 There is no cloud component: the only outbound traffic is the Steam session and the Steam store search.
 
