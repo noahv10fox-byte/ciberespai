@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import { Farm } from '../src/farm.mjs';
 import {
   appendHistory,
+  clearHistory,
   flushHistory,
   historyToCsv,
   initHistory,
   migrateHistory,
+  purgeHistory,
   readHistory,
   writeHistoryExport,
 } from '../src/history.mjs';
@@ -134,8 +136,9 @@ describe('history', () => {
     const dir = tempDir();
     const legacy = (name, t) =>
       `${JSON.stringify({ t, appid: 440, name, action: 'done', targetSeconds: 600, elapsedSeconds: 600 })}\n`;
-    writeFileSync(join(dir, 'history.jsonl'), legacy('Old Game', 1), 'utf8');
-    writeFileSync(join(dir, 'history.1.jsonl'), legacy('Older Game', 2), 'utf8');
+    const now = Date.now();
+    writeFileSync(join(dir, 'history.jsonl'), legacy('Old Game', now), 'utf8');
+    writeFileSync(join(dir, 'history.1.jsonl'), legacy('Older Game', now - 1000), 'utf8');
 
     initHistory(dir, fakeCipher());
     await migrateHistory();
@@ -264,5 +267,30 @@ describe('history', () => {
     } finally {
       farm.dispose();
     }
+  });
+
+  test('purgeHistory removes entries older than the cutoff', async () => {
+    const dir = tempDir();
+    const cipher = fakeCipher();
+    initHistory(dir, cipher);
+    const oldEntry = { t: Date.now() - 100 * 24 * 60 * 60 * 1000, appid: 730, name: 'Ancient', action: 'done', targetSeconds: 60, elapsedSeconds: 60 };
+    const sealedOld = `enc:v1:${await cipher.encrypt(JSON.stringify(oldEntry))}`;
+    writeFileSync(join(dir, 'history.jsonl'), `${JSON.stringify({ enc: sealedOld })}\n`, 'utf8');
+    await appendHistory({ appid: 999, name: 'New', action: 'done', targetSeconds: 60, elapsedSeconds: 60 });
+
+    const removed = await purgeHistory({ olderThan: Date.now() - 30 * 24 * 60 * 60 * 1000 });
+    expect(removed).toBe(1);
+    const entries = await readHistory();
+    expect(entries.map((e) => e.appid)).toEqual([999]);
+  });
+
+  test('clearHistory empties the file', async () => {
+    const dir = tempDir();
+    initHistory(dir, fakeCipher());
+    await appendHistory({ appid: 440, name: 'TF2', action: 'done', targetSeconds: 60, elapsedSeconds: 60 });
+    expect(await clearHistory()).toBe(true);
+    const entries = await readHistory();
+    expect(entries).toHaveLength(0);
+    expect(entries.unreadable).toBe(0);
   });
 });

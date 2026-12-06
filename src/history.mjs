@@ -23,6 +23,9 @@ const MAX_FLUSH_ROUNDS = 8;
 // el mismo history.jsonl a la vez podían intercalar líneas. El cerrojo se
 // adquiere con creación atómica (O_EXCL) y se libera al terminar la sección.
 const LOCK_STALE_MS = 5 * 60 * 1000;
+// Retención: el historial no crece indefinidamente ni guarda entradas eternas.
+const MAX_HISTORY_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_HISTORY_ENTRIES = 5000;
 const LOCK_RETRY_MS = 25;
 const LOCK_TIMEOUT_MS = 10_000;
 
@@ -223,9 +226,24 @@ async function readEntries(ctx) {
   try {
     const { entries, legacy, unreadable } = await readFileEntries(ctx.file, ctx.cipher);
     if (legacy) await encryptLegacy(entries, ctx.file, ctx.cipher);
+    // Retención: descarta entradas demasiado antiguas o que excedan el tope,
+    // reescribiendo el archivo si algo cambió (bajo cerrojo).
+    const cutoff = Date.now() - MAX_HISTORY_AGE_MS;
+    let kept = entries.filter((e) => typeof e?.t !== 'number' || e.t >= cutoff);
+    if (kept.length > MAX_HISTORY_ENTRIES) kept = kept.slice(kept.length - MAX_HISTORY_ENTRIES);
+    if (kept.length !== entries.length && (await encryptionAvailable(ctx.cipher))) {
+      const lines = [];
+      let ok = true;
+      for (const e of kept) {
+        const s = await seal(e, ctx.cipher);
+        if (!s) { ok = false; break; }
+        lines.push(JSON.stringify({ enc: s }));
+      }
+      if (ok) writeLines(ctx.file, lines);
+    }
     // Se adjunta el contador al propio array para no romper a los llamadores
     // que esperan un array, pero exponiendo las entradas ilegibles.
-    const result = entries;
+    const result = kept;
     result.unreadable = unreadable;
     return result;
   } finally {
@@ -303,6 +321,69 @@ export async function historyToCsv(entries) {
     Math.round(Number(entry.elapsedSeconds || 0) / 60),
   ]);
   return `${[header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')}\n`;
+}
+
+// Vacía por completo el historial (archivo actual y rotado), bajo cerrojo.
+export async function clearHistory() {
+  if (!context.file) return false;
+  const ctx = context;
+  return enqueue(async () => {
+    const lockPath = await acquireFileLock(ctx);
+    try {
+      const files = [ctx.file, join(ctx.baseDir, 'history.1.jsonl')];
+      for (const path of files) {
+        if (existsSync(path)) writeLines(path, []);
+      }
+      return true;
+    } finally {
+      releaseFileLock(lockPath);
+    }
+  }).catch(() => false);
+}
+
+// Purga entradas por antigüedad o tope. Opciones: { olderThan, maxEntries, all }.
+// Sin opciones aplica la retención por defecto. Devuelve el número eliminado.
+export async function purgeHistory(options = {}) {
+  if (!context.file) return 0;
+  const ctx = context;
+  return enqueue(async () => {
+    const lockPath = await acquireFileLock(ctx);
+    try {
+      const { olderThan, maxEntries, all } = options || {};
+      const files = [ctx.file, join(ctx.baseDir, 'history.1.jsonl')];
+      let totalRemoved = 0;
+      if (!(await encryptionAvailable(ctx.cipher))) return 0;
+      for (const path of files) {
+        if (!existsSync(path)) continue;
+        const { entries } = await readFileEntries(path, ctx.cipher);
+        const before = entries.length;
+        let kept = entries;
+        if (all) {
+          kept = [];
+        } else {
+          const cutoff = typeof olderThan === 'number' ? olderThan : Date.now() - MAX_HISTORY_AGE_MS;
+          kept = entries.filter((e) => typeof e?.t !== 'number' || e.t >= cutoff);
+          const cap = typeof maxEntries === 'number' ? maxEntries : MAX_HISTORY_ENTRIES;
+          if (kept.length > cap) kept = kept.slice(kept.length - cap);
+        }
+        const removed = before - kept.length;
+        // Re-sella las entradas conservadas; si alguna falla, no se toca el archivo.
+        const lines = [];
+        let ok = true;
+        for (const e of kept) {
+          const s = await seal(e, ctx.cipher);
+          if (!s) { ok = false; break; }
+          lines.push(JSON.stringify({ enc: s }));
+        }
+        if (!ok) continue;
+        writeLines(path, lines);
+        totalRemoved += removed;
+      }
+      return totalRemoved;
+    } finally {
+      releaseFileLock(lockPath);
+    }
+  }).catch(() => 0);
 }
 
 export async function writeHistoryExport(path) {

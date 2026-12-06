@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Farm } from '../src/farm.mjs';
 import { DEFAULT_LANGUAGE, LANGUAGES, dictionaries, translate } from '../src/i18n.mjs';
-import { flushHistory, initHistory, migrateHistory, writeHistoryExport } from '../src/history.mjs';
+import { clearHistory, flushHistory, initHistory, migrateHistory, purgeHistory, writeHistoryExport } from '../src/history.mjs';
 import { initStore, loadState } from '../src/store.mjs';
 import { searchApps } from '../src/steamstore.mjs';
 
@@ -564,6 +564,10 @@ async function run(action, payload = {}) {
       return farm.stopAll();
     case 'clearDone':
       return farm.clearDone();
+    case 'clearHistory':
+      return clearHistory();
+    case 'purgeHistory':
+      return purgeHistory(payload);
     default:
       throw Object.assign(new Error('Acción desconocida.'), { code: 'unknownAction' });
   }
