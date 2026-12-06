@@ -18,9 +18,11 @@ const ERESULT_KEYS = {
 export const GUARD_RESEND_COOLDOWN_MS = 30 * 1000;
 
 export class SteamSession extends EventEmitter {
-  constructor() {
+  constructor({ createClient } = {}) {
     super();
     this.client = null;
+    // Inyectable para pruebas: en producción crea el cliente real de steam-user.
+    this.createClient = createClient || ((options) => new SteamUser(options));
     this.status = 'off'; // off | connecting | guard | online | reconnecting | error
     this.persona = '';
     this.guardDomain = '';
@@ -79,7 +81,7 @@ export class SteamSession extends EventEmitter {
     this.emailCodeRequested = false;
     this.emit('change');
 
-    const client = new SteamUser({
+    const client = this.createClient({
       autoRelogin: true,
       renewRefreshTokens: true,
       enablePicsCache: false,

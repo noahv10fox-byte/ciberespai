@@ -7,7 +7,8 @@ All notable changes to Ciberespai are documented here. The format follows [Keep 
 ### Added
 
 - History export: completed targets are appended to `data/history.jsonl` and can be saved as CSV from the History tab.
-- Dependabot for npm and GitHub Actions, and a Windows packaging job in CI.
+- Dependabot for Bun dependencies and GitHub Actions, and a Windows packaging job in CI.
+- Steam session tests for the Guard flow, resend cooldown, refresh tokens and the remember setting.
 
 ### Changed
 
