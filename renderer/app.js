@@ -16,6 +16,10 @@ let languages = [{ code: 'es', label: 'Español' }];
 let defaultLanguage = 'es';
 let lang = 'es';
 let currentIds = '';
+let gameFilter = '';
+let logFilter = '';
+let compactMode = false;
+let lastLogFilter = '';
 let logLanguage = '';
 let selectedMinutes = 60;
 let searchToken = 0;
@@ -704,10 +708,22 @@ function flipCards(grid, prevRects) {
   }
 }
 
+function applyCompact() {
+  const grid = $('grid');
+  if (!grid) return;
+  grid.classList.toggle('is-compact', compactMode);
+  const btn = $('compact-toggle');
+  if (btn) btn.classList.toggle('is-active', compactMode);
+}
+
 function renderGames() {
   const grid = $('grid');
-  const games = view.games;
-  const ids = `${lang}|${games.map((g) => g.appid).join(',')}`;
+  const all = view?.games || [];
+  const q = gameFilter.trim().toLowerCase();
+  const games = q
+    ? all.filter((g) => (g.name || '').toLowerCase().includes(q) || String(g.appid).includes(q))
+    : all;
+  const ids = `${lang}|${q}|${games.map((g) => g.appid).join(',')}`;
 
   $('empty').classList.toggle('is-hidden', games.length > 0);
   grid.classList.toggle('is-hidden', games.length === 0);
@@ -757,10 +773,15 @@ function logLine(entry) {
 
 function renderLogs() {
   const log = $('log');
-  const entries = view.logs || [];
-  // Al cambiar de idioma se repinta el historial entero con las claves nuevas.
-  if (logLanguage !== lang) {
+  const all = view?.logs || [];
+  const q = logFilter.trim().toLowerCase();
+  const entries = q
+    ? all.filter((e) => (logText(e) || '').toLowerCase().includes(q))
+    : all;
+  // Al cambiar de idioma o filtro se repinta el historial entero.
+  if (logLanguage !== lang || logFilter !== lastLogFilter) {
     logLanguage = lang;
+    lastLogFilter = logFilter;
     log.innerHTML = '';
     for (const entry of entries.slice(-120)) log.appendChild(logLine(entry));
     log.scrollTop = log.scrollHeight;
@@ -1138,11 +1159,30 @@ function wire() {
     if (result?.ok) toast(tr('history.exported', { path: result.path }), 'ok', 5200);
     else if (!result?.canceled) toast(tr('history.exportFailed'), 'error');
   });
+  $('export-history-json')?.addEventListener('click', async () => {
+    const result = await bridge.exportHistoryJson();
+    if (result?.ok) toast(tr('history.exported', { path: result.path }), 'ok', 5200);
+    else if (!result?.canceled) toast(tr('history.exportFailed'), 'error');
+  });
 
   $('clear-history').addEventListener('click', async () => {
     const result = await bridge.action('clearHistory');
     if (result?.ok && result.data) toast(tr('history.cleared'), 'ok');
     else toast(tr('history.clearFailed'), 'error');
+  });
+
+  $('game-filter')?.addEventListener('input', (event) => {
+    gameFilter = event.target.value || '';
+    renderGames();
+  });
+  $('log-filter')?.addEventListener('input', (event) => {
+    logFilter = event.target.value || '';
+    renderLogs();
+  });
+  $('compact-toggle')?.addEventListener('click', () => {
+    compactMode = !compactMode;
+    try { localStorage.setItem('ciberespai.compact', compactMode ? '1' : '0'); } catch {}
+    applyCompact();
   });
 
   $('pause-all').addEventListener('click', async () => {
@@ -1321,7 +1361,12 @@ async function boot() {
     languages = i18n.languages || languages;
     defaultLanguage = i18n.defaultLanguage || defaultLanguage;
   }
-  lang = snapshot?.language && tables[snapshot.language] ? snapshot.language : defaultLanguage;
+  let detected = defaultLanguage;
+  if (!snapshot?.language) {
+    const nav = (navigator.language || '').toLowerCase().slice(0, 2);
+    if (tables[nav]) detected = nav;
+  }
+  lang = snapshot?.language && tables[snapshot.language] ? snapshot.language : detected;
   translateStatic();
   syncLanguageUi();
 
@@ -1336,8 +1381,10 @@ async function boot() {
   $('app').classList.remove('is-hidden');
   setTimeout(() => $('splash').remove(), 750);
 
+  try { compactMode = localStorage.getItem('ciberespai.compact') === '1'; } catch {}
   view = snapshot;
   if (view) applyState(view);
+  applyCompact();
   moveGlider();
   connectEvents();
 }

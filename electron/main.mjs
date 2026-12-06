@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Farm } from '../src/farm.mjs';
 import { DEFAULT_LANGUAGE, LANGUAGES, dictionaries, translate } from '../src/i18n.mjs';
-import { clearHistory, flushHistory, initHistory, migrateHistory, purgeHistory, writeHistoryExport } from '../src/history.mjs';
+import { clearHistory, flushHistory, initHistory, migrateHistory, purgeHistory, writeHistoryExport, writeHistoryJsonExport } from '../src/history.mjs';
 import { initStore, loadState } from '../src/store.mjs';
 import { searchApps } from '../src/steamstore.mjs';
 
@@ -593,6 +593,25 @@ function registerIpc() {
         win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return { ok: false, canceled: true };
       await writeHistoryExport(result.filePath);
+      farm?.pushLog({ key: 'history.exported', vars: { path: result.filePath } }, 'ok');
+      return { ok: true, path: result.filePath };
+    } catch (err) {
+      farm?.pushLog({ key: 'history.exportFailed' }, 'error');
+      return { ok: false, error: err?.message || 'No se pudo exportar el historial.' };
+    }
+  });
+
+  ipcMain.handle('history:exportJson', async () => {
+    try {
+      const options = {
+        title: 'Exportar historial (JSON)',
+        defaultPath: join(app.getPath('documents'), 'ciberespai-history.json'),
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      };
+      const result =
+        win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+      await writeHistoryJsonExport(result.filePath);
       farm?.pushLog({ key: 'history.exported', vars: { path: result.filePath } }, 'ok');
       return { ok: true, path: result.filePath };
     } catch (err) {

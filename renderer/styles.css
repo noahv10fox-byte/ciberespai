@@ -1396,6 +1396,27 @@ a {
 
 /* ---------- tarjetas de juego ---------- */
 
+.farm-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.farm-toolbar input {
+  flex: 1;
+  min-width: 0;
+}
+#log-filter {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.grid.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.grid.is-compact .card-art {
+  aspect-ratio: 16 / 7;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
@@ -3004,5 +3025,15 @@ a {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+  .card:hover {
+    transform: none !important;
+  }
+  .modal,
+  .modal-backdrop {
+    transition: none !important;
+  }
+  .card {
+    animation: none !important;
   }
 }

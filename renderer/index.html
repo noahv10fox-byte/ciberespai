@@ -251,6 +251,10 @@
               </div>
             </div>
 
+            <div class="farm-toolbar">
+              <input id="game-filter" type="search" data-i18n-ph="filter.gamesPh" placeholder="Filtrar juegos…" autocomplete="off" />
+              <button class="ghost-btn" id="compact-toggle" data-i18n="view.compact">Compacto</button>
+            </div>
             <div class="grid" id="grid"></div>
 
             <div class="empty" id="empty">
@@ -273,9 +277,11 @@
               <div class="view-actions">
                 <span class="mini-count" id="log-count">0 eventos</span>
                 <button class="ghost-btn" id="export-history" data-i18n="history.export">Exportar CSV</button>
+                <button class="ghost-btn" id="export-history-json" data-i18n="history.exportJson">Exportar JSON</button>
                 <button class="ghost-btn danger" id="clear-history" data-i18n="history.clear">Borrar historial</button>
               </div>
             </div>
+            <input id="log-filter" type="search" data-i18n-ph="filter.historyPh" placeholder="Filtrar historial…" autocomplete="off" />
             <div class="log" id="log"></div>
             <div class="log-empty" id="log-empty" data-i18n="log.empty">Todavía no hay actividad.</div>
           </section>

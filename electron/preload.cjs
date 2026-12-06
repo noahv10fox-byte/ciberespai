@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('ciberespai', {
   action: (name, payload) => ipcRenderer.invoke('action', name, payload),
   search: (query) => ipcRenderer.invoke('search', query),
   exportHistory: () => ipcRenderer.invoke('history:export'),
+  exportHistoryJson: () => ipcRenderer.invoke('history:exportJson'),
   i18n: () => ipcRenderer.invoke('i18n:get'),
   onState: (callback) => {
     const handler = (_event, snapshot) => callback(snapshot);

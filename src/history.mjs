@@ -332,7 +332,14 @@ export async function clearHistory() {
     try {
       const files = [ctx.file, join(ctx.baseDir, 'history.1.jsonl')];
       for (const path of files) {
-        if (existsSync(path)) writeLines(path, []);
+        if (existsSync(path)) {
+          // Borrado seguro: sobrescribe el contenido antes de truncar.
+          try {
+            const size = statSync(path).size;
+            if (size > 0) writeFileSync(path, Buffer.alloc(size, 0));
+          } catch {}
+          writeLines(path, []);
+        }
       }
       return true;
     } finally {
@@ -388,5 +395,11 @@ export async function purgeHistory(options = {}) {
 
 export async function writeHistoryExport(path) {
   writeFileSync(path, await historyToCsv(), 'utf8');
+  return path;
+}
+
+export async function writeHistoryJsonExport(path) {
+  const entries = await readHistory();
+  writeFileSync(path, JSON.stringify(entries, null, 2), 'utf8');
   return path;
 }
