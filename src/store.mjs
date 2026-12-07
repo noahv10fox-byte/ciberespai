@@ -241,6 +241,10 @@ export async function loadState() {
       stats: { ...EMPTY.stats, ...(raw.stats || {}) },
       accounts,
       games,
+      dailySeconds:
+        raw.dailySeconds && typeof raw.dailySeconds === 'object' && !Array.isArray(raw.dailySeconds)
+          ? raw.dailySeconds
+          : {},
     };
     const hasPlaintext = hasPlaintextSecrets(raw);
     const available = await encryptionAvailable();
@@ -311,6 +315,10 @@ export async function saveState(state) {
       lastActiveDay: typeof state.stats?.lastActiveDay === 'string' ? state.stats.lastActiveDay : '',
     },
     accounts,
+    dailySeconds:
+      state.dailySeconds && typeof state.dailySeconds === 'object' && !Array.isArray(state.dailySeconds)
+        ? state.dailySeconds
+        : {},
     games: await Promise.all(
       state.games.map(async (g) => ({
         appid: g.appid,
