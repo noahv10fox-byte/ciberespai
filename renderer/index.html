@@ -74,13 +74,16 @@
           <button class="tab is-active" data-tab="panel" data-i18n="nav.panel">PANEL</button>
           <button class="tab" data-tab="farm" data-i18n="nav.farm">FARM</button>
           <button class="tab" data-tab="historial" data-i18n="nav.history">HISTORIAL</button>
+          <button class="tab" data-tab="stats" data-i18n="nav.stats">ESTADÍSTICAS</button>
           <button class="tab" data-tab="cuenta" data-i18n="nav.account">CUENTA</button>
           <button class="tab" data-tab="planes" data-i18n="nav.plans">PLANES</button>
+          <button class="tab" data-tab="misc" data-i18n="nav.misc">MISC</button>
           <button class="tab" data-tab="acerca" data-i18n="nav.about">ACERCA DE</button>
           <span class="tab-glider" id="tab-glider" aria-hidden="true"></span>
         </nav>
 
         <div class="topbar-right">
+          <button class="icon-btn" id="ontop-toggle" title="Siempre visible">📌</button>
           <div class="lang">
             <button class="lang-btn" id="lang-btn" aria-haspopup="true" aria-expanded="false" data-i18n-title="lang.title" title="Idioma de la interfaz">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -116,6 +119,10 @@
             <div class="rail-item">
               <span class="rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 7v5l3 2" stroke-linecap="round"/><circle cx="12" cy="12" r="8.5"/></svg></span>
               <span data-i18n="rail.uptime">Encendido</span><b id="rail-uptime">00:00</b>
+            </div>
+            <div class="rail-item">
+              <span class="rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></span>
+              <span>MEM</span><b id="rail-mem">-- MB</b>
             </div>
             </div>
           </div>
@@ -258,7 +265,9 @@
             </div>
 
             <div class="farm-toolbar">
-              <input id="game-filter" type="search" data-i18n-ph="filter.gamesPh" placeholder="Filtrar juegos…" autocomplete="off" />
+                             <input id="game-filter" type="search" data-i18n-ph="filter.gamesPh" placeholder="Filtrar juegos…" autocomplete="off" />
+               <label class="fav-filter"><input type="checkbox" id="fav-only" /> Solo favoritos</label>
+
               <button class="ghost-btn" id="compact-toggle" data-i18n="view.compact">Compacto</button>
             </div>
             <div class="grid" id="grid"></div>
@@ -288,8 +297,28 @@
               </div>
             </div>
             <input id="log-filter" type="search" data-i18n-ph="filter.historyPh" placeholder="Filtrar historial…" autocomplete="off" />
+            <div class="log-level-filters">
+              <button class="ghost-btn log-level-btn is-active" data-level="all">Todos</button>
+              <button class="ghost-btn log-level-btn" data-level="ok">OK</button>
+              <button class="ghost-btn log-level-btn" data-level="info">Info</button>
+              <button class="ghost-btn log-level-btn" data-level="warn">Warn</button>
+              <button class="ghost-btn log-level-btn" data-level="error">Error</button>
+            </div>
             <div class="log" id="log"></div>
             <div class="log-empty" id="log-empty" data-i18n="log.empty">Todavía no hay actividad.</div>
+          </section>
+
+          <section class="view" data-view="stats">
+            <div class="view-head">
+              <div>
+                <h2 data-i18n="stats.title">ESTADÍSTICAS</h2>
+                <p data-i18n="stats.subtitle">Actividad de los últimos 7 días</p>
+              </div>
+            </div>
+            <div class="stats-grid">
+              <canvas id="stats-chart" width="600" height="300"></canvas>
+              <div class="stats-summary" id="stats-summary"></div>
+            </div>
           </section>
 
           <section class="view" data-view="cuenta">
@@ -302,6 +331,19 @@
             </div>
 
             <div class="saved-accounts" id="saved-accounts"></div>
+
+            <div class="sync-section">
+              <h3>SINCRONIZACIÓN</h3>
+              <div class="field">
+                <span>Ruta de archivo compartido (Dropbox/OneDrive)</span>
+                <input id="sync-path" type="text" placeholder="C:\\Users\\...\\ciberespai-sync.json" />
+              </div>
+              <div class="sync-actions">
+                <button class="ghost-btn" id="sync-export">Exportar a sync</button>
+                <button class="ghost-btn" id="sync-import">Importar desde sync</button>
+              </div>
+              <p class="sync-status" id="sync-status"></p>
+            </div>
 
             <div class="account-grid">
               <form id="login-form" class="form">
@@ -357,6 +399,103 @@
             </div>
             <div class="plans" id="plan-grid"></div>
             <p class="plan-note" data-i18n="plans.note">Precios de lanzamiento. La compra y activación de Pro/Premium llegarán con la tienda; Basic seguirá siendo gratis.</p>
+          </section>
+
+          <section class="view" data-view="misc">
+            <div class="view-head">
+              <div>
+                <h2 data-i18n="misc.title">MISC</h2>
+                <p data-i18n="misc.sub">Personaliza la apariencia y los efectos del panel.</p>
+              </div>
+            </div>
+
+            <div class="misc-grid">
+              <div class="misc-card">
+                <h3 data-i18n="misc.theme">TEMA DE FONDO</h3>
+                <div class="misc-options" id="theme-options">
+                  <button class="misc-option is-active" data-theme="default">Default</button>
+                  <button class="misc-option" data-theme="neon">Neon</button>
+                  <button class="misc-option" data-theme="crimson">Crimson</button>
+                  <button class="misc-option" data-theme="emerald">Emerald</button>
+                  <button class="misc-option" data-theme="gold">Gold</button>
+                </div>
+              </div>
+
+
+              <div class="misc-card">
+                <h3 data-i18n="misc.aurora">AURORA</h3>
+                <div class="misc-toggle-row">
+                  <span data-i18n="misc.auroraEnable">Activar aurora</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="aurora-toggle" checked />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="misc-card">
+                <h3 data-i18n="misc.scanlines">SCANLINES</h3>
+                <div class="misc-toggle-row">
+                  <span data-i18n="misc.scanlinesEnable">Activar scanlines</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="scanlines-toggle" checked />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="misc-card">
+                <h3 data-i18n="misc.vignette">VIÑETA</h3>
+                <div class="misc-toggle-row">
+                  <span data-i18n="misc.vignetteEnable">Activar viñeta</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="vignette-toggle" checked />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="misc-card">
+                <h3 data-i18n="misc.grid">GRID OVERLAY</h3>
+                <div class="misc-toggle-row">
+                  <span data-i18n="misc.gridEnable">Activar grid</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="grid-toggle" checked />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="misc-card">
+                <h3>PROGRAMACIÓN DE FARMEO</h3>
+                <div class="misc-toggle-row">
+                  <span>Activar horario</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="schedule-toggle" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+                <div class="misc-toggle-row">
+                  <span>Hora inicio</span>
+                  <input type="number" id="schedule-start" min="0" max="23" value="22" style="width:60px" />
+                </div>
+                <div class="misc-toggle-row">
+                  <span>Hora fin</span>
+                  <input type="number" id="schedule-end" min="0" max="24" value="8" style="width:60px" />
+                </div>
+              </div>
+
+              <div class="misc-card">
+                <h3>PAUSA AUTOMÁTICA</h3>
+                <div class="misc-toggle-row">
+                  <span>Pausar si el usuario está activo</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="autopause-toggle" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
           </section>
 
           <section class="view" data-view="acerca">

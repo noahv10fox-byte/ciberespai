@@ -38,6 +38,7 @@ const EMPTY = {
   },
   accounts: [],
   games: [],
+  dailySeconds: {},
 };
 
 export function initStore(dir, secretCipher = null) {

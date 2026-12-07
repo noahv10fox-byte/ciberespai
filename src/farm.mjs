@@ -64,6 +64,7 @@ export class Farm extends EventEmitter {
     this.state = state;
     if (!this.state.settings) this.state.settings = {};
     if (!isLanguage(this.state.settings.language)) this.state.settings.language = DEFAULT_LANGUAGE;
+    if (!this.state.settings.farmSchedule) this.state.settings.farmSchedule = { enabled: false, startHour: 22, endHour: 8 };
     // Guardar cifrado es asíncrono con safeStorage: las escrituras se encadenan
     // para que dos guardados seguidos no se pisen ni dejen media cuenta.
     this.saving = Promise.resolve();
@@ -72,6 +73,7 @@ export class Farm extends EventEmitter {
     this.startedAt = Date.now();
     this.lastPersist = Date.now();
     this.lastCommitAt = Date.now();
+    this._userActive = false;
 
     for (const game of this.state.games) {
       game.status = 'waiting';
@@ -362,7 +364,7 @@ export class Farm extends EventEmitter {
     return this.snapshot();
   }
 
-  patchGame(appid, { paused, targetMinutes }) {
+  patchGame(appid, { paused, targetMinutes, favorite }) {
     const game = this.state.games.find((g) => g.appid === Number(appid));
     if (!game) throw new HttpError(404, 'Ese juego no está en la lista.', 'gameMissing');
 
@@ -372,6 +374,8 @@ export class Farm extends EventEmitter {
         game.status = this.steam.isOnline ? 'active' : 'waiting';
       }
     }
+
+    if (favorite !== undefined) game.favorite = Boolean(favorite);
 
     if (paused === true && game.status === 'active') {
       game.status = 'paused';
@@ -441,12 +445,34 @@ export class Farm extends EventEmitter {
   }
 
   tick() {
+    // Scheduled farming: if enabled, only farm during configured hours.
+    const sched = this.state.settings?.farmSchedule;
+    if (sched?.enabled) {
+      const hour = new Date().getHours();
+      const start = sched.startHour ?? 0;
+      const end = sched.endHour ?? 24;
+      let inRange;
+      if (start < end) inRange = hour >= start && hour < end;
+      else inRange = hour >= start || hour < end; // overnight wrap
+      if (!inRange) {
+        this.emit('state');
+        return;
+      }
+    }
+    // Auto-pause on activity: if enabled and user is active, skip farming.
+    if (this.state.settings?.autoPauseOnActivity && this._userActive) {
+      this.emit('state');
+      return;
+    }
     let farmed = false;
     for (const game of this.state.games) {
       if (game.status !== 'active') continue;
       farmed = true;
       game.elapsedSeconds += 1;
       game.totalSeconds += 1;
+      if (!this.state.dailySeconds) this.state.dailySeconds = {};
+      const today = new Date().toISOString().slice(0, 10);
+      this.state.dailySeconds[today] = (this.state.dailySeconds[today] || 0) + 1;
       if (game.targetSeconds > 0 && game.elapsedSeconds >= game.targetSeconds) {
         game.status = 'done';
         // El historial se cifra antes de tocar el disco; si el cifrador no
@@ -492,12 +518,36 @@ export class Farm extends EventEmitter {
     this.steam.setGames(active);
   }
 
+  setUserActive(active) {
+    this._userActive = Boolean(active);
+  }
+
   persist() {
     this.lastPersist = Date.now();
     this.saving = this.saving
       .then(() => saveState(this.state))
       .catch((err) => this.pushLog({ key: 'err.save', vars: { msg: err.message } }, 'error'));
     return this.saving;
+  }
+
+  loadState(data) {
+    if (!data || typeof data !== 'object') return this.snapshot();
+    // Accept either a raw state or a snapshot; prefer raw state fields.
+    const incoming = data.state || data;
+    this.state = {
+      ...createEmptyState(),
+      ...incoming,
+    };
+    if (!this.state.settings) this.state.settings = {};
+    if (!isLanguage(this.state.settings.language)) this.state.settings.language = DEFAULT_LANGUAGE;
+    if (!this.state.settings.farmSchedule) this.state.settings.farmSchedule = { enabled: false, startHour: 22, endHour: 8 };
+    if (!this.state.dailySeconds) this.state.dailySeconds = {};
+    if (!this.state.stats) this.state.stats = { streakDays: 0, bestStreak: 0, lastActiveDay: '' };
+    if (!Array.isArray(this.state.games)) this.state.games = [];
+    if (!Array.isArray(this.state.accounts)) this.state.accounts = [];
+    this.persist();
+    this.emit('state', this.snapshot());
+    return this.snapshot();
   }
 
   snapshot() {
@@ -511,6 +561,7 @@ export class Farm extends EventEmitter {
       remainingSeconds: game.targetSeconds > 0 ? Math.max(0, game.targetSeconds - game.elapsedSeconds) : null,
       progress:
         game.targetSeconds > 0 ? Math.min(1, game.elapsedSeconds / game.targetSeconds) : null,
+      favorite: Boolean(game.favorite),
     }));
 
     return {
@@ -552,6 +603,7 @@ export class Farm extends EventEmitter {
       games,
       logs: this.logs.slice(-80),
       maxSimultaneous: MAX_SIMULTANEOUS,
+      dailySeconds: this.state.dailySeconds || {},
     };
   }
 }

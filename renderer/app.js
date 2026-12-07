@@ -1,3 +1,5 @@
+import { widgetKeyAction, grabbableKeyAction, isDirectTarget } from './interactions.mjs';
+
 const $ = (id) => document.getElementById(id);
 const bridge = window.ciberespai;
 
@@ -18,10 +20,28 @@ let lang = 'es';
 let currentIds = '';
 let gameFilter = '';
 let logFilter = '';
+let logLevelFilter = 'all';
 let compactMode = false;
 let lastLogFilter = '';
+let lastLogLevelFilter = 'all';
 let logLanguage = '';
 let selectedMinutes = 60;
+let prevGameStatuses = {};
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = 880;
+    gain.gain.value = 0.15;
+    osc.start();
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+    osc.stop(ctx.currentTime + 0.3);
+  } catch {}
+}
+let prevSteamStatus = '';
 let searchToken = 0;
 let searchTimer = null;
 
@@ -263,12 +283,34 @@ function renderAll() {
   renderGames();
   renderGuard();
   renderLogs();
+  renderStats();
   renderPlans();
   renderAccounts();
 }
 
+function checkNotifications(next) {
+  if (!next) return;
+  // Steam disconnection
+  const steamStatus = next.account?.status;
+  if (prevSteamStatus === 'online' && steamStatus && steamStatus !== 'online') {
+    bridge.notify?.('Ciberespai', tr('notify.steamDisconnected'));
+  }
+  prevSteamStatus = steamStatus || '';
+
+  // Game target reached
+  for (const game of (next.games || [])) {
+    const prev = prevGameStatuses[game.appid];
+    if (prev && prev !== 'done' && game.status === 'done') {
+      bridge.notify?.('Ciberespai', tr('notify.targetReached', { name: game.name }));
+      playBeep();
+    }
+    prevGameStatuses[game.appid] = game.status;
+  }
+}
+
 function applyState(next) {
   view = next;
+  checkNotifications(next);
   if (view && next.language && next.language !== lang && tables[next.language]) {
     lang = next.language;
     translateStatic();
@@ -426,6 +468,7 @@ function planCard(plan) {
   cta.disabled = true;
 
   card.append(top, features, cta);
+  makeGrabbable3D(card, { maxRotate: 15, grabScale: 1.04, grabZ: 20 });
   return card;
 }
 
@@ -611,6 +654,7 @@ function buildCard(game) {
         <button class="mini-btn js-toggle" data-action="toggle"></button>
         <select class="js-duration"></select>
         <button class="mini-btn danger" data-action="remove" title="✕">✕</button>
+        <button class="mini-btn js-fav" data-action="fav" title="★">☆</button>
       </div>
     </div>
     <span class="card-glow" aria-hidden="true"></span>`;
@@ -632,6 +676,7 @@ function buildCard(game) {
   art.appendChild(ghost);
 
   updateCard(el, game);
+  makeGrabbable3D(el, { maxRotate: 20, grabScale: 1.05, grabZ: 30 });
   return el;
 }
 
@@ -666,9 +711,10 @@ function updateCard(el, game) {
     sub.textContent = tr('game.of', { v: formatHuman(game.targetSeconds) });
   }
 
-  const toggle = el.querySelector('.js-toggle');
-  toggle.textContent =
-    game.status === 'active' ? tr('game.pause') : game.status === 'done' ? tr('game.restart') : tr('game.resume');
+    const toggle = el.querySelector('.js-toggle');
+  toggle.textContent = game.status === 'active' ? tr('game.pause') : game.status === 'done' ? tr('game.restart') : tr('game.resume');
+  const favBtn = el.querySelector('.js-fav');
+  if (favBtn) { favBtn.textContent = game.favorite ? '★' : '☆'; favBtn.classList.toggle('is-fav', !!game.favorite); }
 
   const select = el.querySelector('.js-duration');
   const options = durationOptions(game.targetSeconds);
@@ -720,10 +766,12 @@ function renderGames() {
   const grid = $('grid');
   const all = view?.games || [];
   const q = gameFilter.trim().toLowerCase();
+  const favOnly = $('fav-only')?.checked || false;
+  let filtered = favOnly ? all.filter((g) => g.favorite) : all;
   const games = q
-    ? all.filter((g) => (g.name || '').toLowerCase().includes(q) || String(g.appid).includes(q))
-    : all;
-  const ids = `${lang}|${q}|${games.map((g) => g.appid).join(',')}`;
+    ? filtered.filter((g) => (g.name || '').toLowerCase().includes(q) || String(g.appid).includes(q))
+    : filtered;
+  const ids = `${lang}|${q}|${favOnly}|${games.map((g) => g.appid).join(',')}`;
 
   $('empty').classList.toggle('is-hidden', games.length > 0);
   grid.classList.toggle('is-hidden', games.length === 0);
@@ -732,6 +780,9 @@ function renderGames() {
     const prevRects = new Map();
     for (const card of grid.querySelectorAll('.card')) {
       prevRects.set(card.dataset.appid, card.getBoundingClientRect());
+      // Clean up grabbable listeners to avoid leaks on re-render
+      const cleanup = grabbableCleanups.get(card);
+      if (cleanup) cleanup();
     }
     currentIds = ids;
     grid.innerHTML = '';
@@ -776,15 +827,82 @@ function renderLogs() {
   const all = view?.logs || [];
   const entries = all.filter((e) => logMatches(e, logFilter));
   // Al cambiar de idioma o filtro se repinta el historial entero.
-  if (logLanguage !== lang || logFilter !== lastLogFilter) {
+  if (logLanguage !== lang || logFilter !== lastLogFilter || logLevelFilter !== lastLogLevelFilter) {
     logLanguage = lang;
     lastLogFilter = logFilter;
+    lastLogLevelFilter = logLevelFilter;
     log.innerHTML = '';
     for (const entry of entries.slice(-120)) log.appendChild(logLine(entry));
     log.scrollTop = log.scrollHeight;
   }
   $('log-count').textContent = tr('log.events', { n: entries.length });
   $('log-empty').classList.toggle('is-hidden', entries.length > 0);
+}
+
+function renderStats() {
+  const canvas = $('stats-chart');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Aggregate hours farmed per day (last 7 days)
+  const now = new Date();
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    days.push({ date: d, key, label: `${d.getDate()}/${d.getMonth() + 1}`, seconds: 0 });
+  }
+
+  const daily = view?.dailySeconds || {};
+  for (const day of days) {
+    if (daily[day.key]) day.seconds = daily[day.key];
+  }
+
+  // Draw bar chart (hours per day)
+  const maxSec = Math.max(1, ...days.map((d) => d.seconds));
+  const barWidth = (w - 60) / days.length;
+  const chartH = h - 40;
+  const cyan = getComputedStyle(document.documentElement).getPropertyValue('--cyan').trim() || '#4fd8ff';
+
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ctx.fillRect(0, 0, w, h);
+
+  days.forEach((day, i) => {
+    const x = 30 + i * barWidth;
+    const hours = day.seconds / 3600;
+    const barH = (day.seconds / maxSec) * (chartH - 20);
+    const y = chartH - barH;
+    ctx.fillStyle = cyan;
+    ctx.globalAlpha = 0.7;
+    ctx.fillRect(x + 4, y, barWidth - 8, barH);
+    ctx.globalAlpha = 1;
+
+    // Label
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(day.label, x + barWidth / 2, h - 8);
+    ctx.fillText(hours.toFixed(1) + 'h', x + barWidth / 2, y - 4);
+  });
+
+  // Summary
+  const summary = $('stats-summary');
+  if (summary) {
+    const totalEvents = logs.length;
+    const totalGames = (view?.games || []).length;
+    const activeGames = (view?.games || []).filter((g) => g.status === 'active').length;
+    summary.innerHTML = `
+      <div class="stat-row"><span>Eventos totales</span><b>${totalEvents}</b></div>
+      <div class="stat-row"><span>Juegos</span><b>${totalGames}</b></div>
+      <div class="stat-row"><span>Activos</span><b>${activeGames}</b></div>
+      <div class="stat-row"><span>Sesión</span><b>${formatHMS(view?.totals?.sessionSeconds || 0)}</b></div>
+    `;
+  }
 }
 
 /* ---------------- modales ---------------- */
@@ -1050,7 +1168,406 @@ function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+// ── 3D grabbable: arrastra cualquier elemento para rotarlo en 3D ──
+// WeakMap to track cleanup functions (avoids listener leaks on re-render)
+const grabbableCleanups = new WeakMap();
+// Global flag: true when a drag past threshold occurred
+let grabJustDragged = false;
+
+function makeGrabbable3D(element, options = {}) {
+  if (reducedMotion() || !element) return () => {};
+
+  // Clean up previous instance if exists
+  const prevCleanup = grabbableCleanups.get(element);
+  if (prevCleanup) prevCleanup();
+
+  const maxRotate = options.maxRotate ?? 30;
+  const springBack = options.springBack ?? true;
+  const springDuration = options.springDuration ?? 500;
+  const grabScale = options.grabScale ?? 1.06;
+  const grabZ = options.grabZ ?? 40;
+  const threshold = options.threshold ?? 8;
+
+  let dragging = false;
+  let started = false;
+  let startX = 0, startY = 0;
+  let rx = 0, ry = 0;
+  let springTimer = null;
+
+  // Save original inline styles to restore on cleanup (avoid style conflicts)
+  const origTransition = element.style.transition;
+  const origCursor = element.style.cursor;
+  const origTransform = element.style.transform;
+  const origWillChange = element.style.willChange;
+  const origTransformStyle = element.style.transformStyle;
+
+  element.style.transformStyle = 'preserve-3d';
+  element.style.cursor = 'grab';
+  element.style.willChange = 'transform';
+  element.classList.add('grabbable-3d');
+  element.setAttribute('tabindex', '0');
+  element.setAttribute('role', 'button');
+  // Initialize CSS custom properties for composed transform
+  element.style.setProperty('--rx', '0deg');
+  element.style.setProperty('--ry', '0deg');
+  element.style.setProperty('--gtz', '0px');
+  element.style.setProperty('--gs', '1');
+
+  const onDown = (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (springTimer) { clearTimeout(springTimer); springTimer = null; }
+    dragging = true;
+    started = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    rx = 0; ry = 0;
+  };
+
+  const onMove = (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    if (!started) {
+      if (Math.hypot(dx, dy) < threshold) return;
+      started = true;
+      grabJustDragged = true;
+      element.style.cursor = 'grabbing';
+      element.style.transition = 'none';
+      try { element.setPointerCapture(e.pointerId); } catch {}
+      element.classList.add('is-grabbing');
+    }
+
+    ry = Math.max(-maxRotate, Math.min(maxRotate, dx * 0.45));
+    rx = Math.max(-maxRotate, Math.min(maxRotate, -dy * 0.45));
+    element.style.setProperty('--rx', `${rx}deg`);
+    element.style.setProperty('--ry', `${ry}deg`);
+    element.style.setProperty('--gtz', `${grabZ}px`);
+    element.style.setProperty('--gs', String(grabScale));
+  };
+
+  const onUp = (e) => {
+    if (!dragging) return;
+    dragging = false;
+
+    if (started) {
+      element.style.cursor = 'grab';
+      element.classList.remove('is-grabbing');
+
+      if (springBack) {
+        element.style.transition = `transform ${springDuration}ms cubic-bezier(0.22, 0.68, 0.28, 1)`;
+        element.style.setProperty('--rx', '0deg');
+        element.style.setProperty('--ry', '0deg');
+        element.style.setProperty('--gtz', '0px');
+        element.style.setProperty('--gs', '1');
+        springTimer = setTimeout(() => {
+          element.style.transition = origTransition;
+          springTimer = null;
+          setTimeout(() => { grabJustDragged = false; }, 50);
+        }, springDuration);
+      } else {
+        element.style.setProperty('--rx', `${rx}deg`);
+        element.style.setProperty('--ry', `${ry}deg`);
+        element.style.setProperty('--gtz', '0px');
+        element.style.setProperty('--gs', '1');
+        element.style.transition = origTransition;
+        setTimeout(() => { grabJustDragged = false; }, 50);
+      }
+      try { element.releasePointerCapture(e.pointerId); } catch {}
+    } else {
+      grabJustDragged = false;
+    }
+    started = false;
+  };
+
+  // Keyboard support: arrow keys rotate, Enter/Space resets
+  const onKeyDown = (e) => {
+    if (!isDirectTarget(e.target, element)) return;
+    const result = grabbableKeyAction(e.key, e.shiftKey, rx, ry, maxRotate);
+    if (!result.rotated) return;
+    e.preventDefault();
+    rx = result.newRx;
+    ry = result.newRy;
+    if (result.reset) {
+      if (springTimer) { clearTimeout(springTimer); springTimer = null; }
+      element.style.transition = `transform ${springDuration}ms cubic-bezier(0.22, 0.68, 0.28, 1)`;
+      element.style.setProperty('--rx', '0deg');
+      element.style.setProperty('--ry', '0deg');
+      element.style.setProperty('--gtz', '0px');
+      element.style.setProperty('--gs', '1');
+      springTimer = setTimeout(() => { element.style.transition = origTransition; springTimer = null; }, springDuration);
+      return;
+    }
+    element.style.transition = 'none';
+    element.style.setProperty('--rx', `${rx}deg`);
+    element.style.setProperty('--ry', `${ry}deg`);
+    element.style.setProperty('--gtz', `${grabZ}px`);
+    element.style.setProperty('--gs', String(grabScale));
+    clearTimeout(springTimer);
+    springTimer = setTimeout(() => {
+      element.style.transition = origTransition;
+      element.style.setProperty('--gtz', '0px');
+      element.style.setProperty('--gs', '1');
+    }, 300);
+  };
+
+  const listeners = [
+    ['pointerdown', onDown],
+    ['pointermove', onMove],
+    ['pointerup', onUp],
+    ['pointercancel', onUp],
+    ['keydown', onKeyDown],
+  ];
+
+  for (const [event, handler] of listeners) {
+    element.addEventListener(event, handler);
+  }
+
+  const cleanup = () => {
+    for (const [event, handler] of listeners) {
+      element.removeEventListener(event, handler);
+    }
+    if (springTimer) clearTimeout(springTimer);
+    element.classList.remove('grabbable-3d', 'is-grabbing');
+    element.style.transformStyle = origTransformStyle;
+    element.style.cursor = origCursor;
+    element.style.transition = origTransition;
+    element.style.transform = origTransform;
+    element.style.willChange = origWillChange;
+    element.style.removeProperty('--rx');
+    element.style.removeProperty('--ry');
+    element.style.removeProperty('--gtz');
+    element.style.removeProperty('--gs');
+    element.removeAttribute('tabindex');
+    element.removeAttribute('role');
+    grabbableCleanups.delete(element);
+  };
+
+  grabbableCleanups.set(element, cleanup);
+  return cleanup;
+}
+
+// ── Widget system: draggable, 3D pop-out, persistent positions ──
+const WIDGET_STORAGE_KEY = 'ciberespai.widgetPositions';
+let widgetPositions = {};
+try { widgetPositions = JSON.parse(localStorage.getItem(WIDGET_STORAGE_KEY) || '{}'); } catch {}
+
+// WeakMap to track cleanup functions (avoids listener leaks on re-render/re-init)
+const movableCleanups = new WeakMap();
+
+function saveWidgetPositions() {
+  try { localStorage.setItem(WIDGET_STORAGE_KEY, JSON.stringify(widgetPositions)); } catch {}
+}
+
+// Make an element a freely-movable widget with 3D pop-out
+function makeMovableWidget(element, options = {}) {
+  if (reducedMotion() || !element) return () => {};
+
+  // Clean up previous instance if exists
+  const prevCleanup = movableCleanups.get(element);
+  if (prevCleanup) prevCleanup();
+
+  // Save original inline styles to restore on cleanup
+  const origTransition = element.style.transition;
+  const origCursor = element.style.cursor;
+  const origTransform = element.style.transform;
+  const origWillChange = element.style.willChange;
+  const origTransformStyle = element.style.transformStyle;
+  const origZIndex = element.style.zIndex;
+
+  element.style.transformStyle = 'preserve-3d';
+  element.style.cursor = 'grab';
+  element.style.willChange = 'transform';
+
+  const id = options.id || element.dataset.widgetId || element.id || Math.random().toString(36).slice(2);
+  element.dataset.widgetId = id;
+  element.classList.add('widget');
+  element.setAttribute('tabindex', '0');
+  element.setAttribute('role', 'group');
+
+  let dragging = false;
+  let startX = 0, startY = 0;
+  let baseX = widgetPositions[id]?.x || 0;
+  let baseY = widgetPositions[id]?.y || 0;
+  let currentX = baseX, currentY = baseY;
+  let threshold = options.threshold ?? 6;
+  let started = false;
+
+  // Restore saved position
+  element.style.setProperty('--wx', `${baseX}px`);
+  element.style.setProperty('--wy', `${baseY}px`);
+
+  const onDown = (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // Don't drag if clicking on interactive children (buttons, inputs, etc.)
+    if (e.target.closest('button, input, select, a, .collapsible-toggle')) return;
+    dragging = true;
+    started = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    baseX = currentX;
+    baseY = currentY;
+    element.style.zIndex = '50';
+  };
+
+  const onMove = (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!started) {
+      if (Math.hypot(dx, dy) < threshold) return;
+      started = true;
+      element.style.cursor = 'grabbing';
+      element.style.transition = 'none';
+      element.classList.add('is-dragging-widget');
+      try { element.setPointerCapture(e.pointerId); } catch {}
+    }
+    currentX = baseX + dx;
+    currentY = baseY + dy;
+    element.style.setProperty('--wx', `${currentX}px`);
+    element.style.setProperty('--wy', `${currentY}px`);
+    element.style.setProperty('--gtz', '20px');
+    element.style.setProperty('--gs', '1.03');
+  };
+
+  const onUp = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    element.style.zIndex = '';
+    if (started) {
+      element.style.cursor = '';
+      element.classList.remove('is-dragging-widget');
+      element.style.transition = 'transform 0.4s cubic-bezier(0.22, 0.68, 0.28, 1)';
+      element.style.setProperty('--gtz', '0px');
+      element.style.setProperty('--gs', '1');
+      widgetPositions[id] = { x: currentX, y: currentY };
+      saveWidgetPositions();
+      setTimeout(() => { element.style.transition = ''; }, 400);
+      try { element.releasePointerCapture(e.pointerId); } catch {}
+    }
+    started = false;
+  };
+
+  // Keyboard support: arrow keys move, Shift for larger steps, Escape resets
+  const onKeyDown = (e) => {
+    if (!isDirectTarget(e.target, element)) return;
+    const result = widgetKeyAction(e.key, e.shiftKey, currentX, currentY);
+    if (!result.moved) return;
+    e.preventDefault();
+    currentX = result.newX;
+    currentY = result.newY;
+    element.style.transition = 'transform 0.2s var(--ease)';
+    element.style.setProperty('--wx', `${currentX}px`);
+    element.style.setProperty('--wy', `${currentY}px`);
+    element.style.setProperty('--gtz', '10px');
+    element.style.setProperty('--gs', '1.01');
+    widgetPositions[id] = { x: currentX, y: currentY };
+    saveWidgetPositions();
+    setTimeout(() => {
+      element.style.transition = '';
+      element.style.setProperty('--gtz', '0px');
+      element.style.setProperty('--gs', '1');
+    }, 200);
+  };
+
+  const listeners = [
+    ['pointerdown', onDown],
+    ['pointermove', onMove],
+    ['pointerup', onUp],
+    ['pointercancel', onUp],
+    ['keydown', onKeyDown],
+  ];
+  for (const [ev, fn] of listeners) element.addEventListener(ev, fn);
+
+  const cleanup = () => {
+    for (const [ev, fn] of listeners) element.removeEventListener(ev, fn);
+    element.classList.remove('widget', 'is-dragging-widget');
+    element.style.transformStyle = origTransformStyle;
+    element.style.cursor = origCursor;
+    element.style.transition = origTransition;
+    element.style.transform = origTransform;
+    element.style.willChange = origWillChange;
+    element.style.zIndex = origZIndex;
+    element.style.removeProperty('--wx');
+    element.style.removeProperty('--wy');
+    element.style.removeProperty('--gtz');
+    element.style.removeProperty('--gs');
+    element.removeAttribute('tabindex');
+    element.removeAttribute('role');
+    movableCleanups.delete(element);
+  };
+
+  movableCleanups.set(element, cleanup);
+  return cleanup;
+}
+
+// Create a live time widget
+function createTimeWidget() {
+  const widget = document.createElement('div');
+  widget.className = 'time-widget';
+  widget.dataset.widgetId = 'time-widget';
+  widget.innerHTML = `
+    <div class="time-widget-header">
+      <span class="time-widget-icon">🕐</span>
+      <span class="time-widget-title">RELOJ</span>
+      <button class="time-widget-close" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="time-widget-body">
+      <div class="time-widget-clock">00:00:00</div>
+      <div class="time-widget-date"></div>
+    </div>
+  `;
+
+  const closeBtn = widget.querySelector('.time-widget-close');
+  closeBtn.addEventListener('click', () => {
+    clearInterval(widget._interval);
+    widget.remove();
+    const idx = timeWidgets.indexOf(widget);
+    if (idx > -1) timeWidgets.splice(idx, 1);
+  });
+
+  // Live clock update
+  const clockEl = widget.querySelector('.time-widget-clock');
+  const dateEl = widget.querySelector('.time-widget-date');
+  const updateClock = () => {
+    const now = new Date();
+    clockEl.textContent = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+    const localeMap = { es: 'es-ES', en: 'en-US', pt: 'pt-PT', fr: 'fr-FR', de: 'de-DE' };
+    dateEl.textContent = now.toLocaleDateString(localeMap[lang] || 'en-US', { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  updateClock();
+  const interval = setInterval(updateClock, 1000);
+  widget._interval = interval;
+
+  return widget;
+}
+
+const timeWidgets = [];
+
+function addTimeWidget() {
+  const widget = createTimeWidget();
+  const container = document.querySelector('.content') || document.body;
+  container.appendChild(widget);
+  makeMovableWidget(widget, { id: 'time-widget-' + timeWidgets.length, threshold: 4 });
+  // 3D entrance animation
+  widget.style.opacity = '0';
+  widget.style.setProperty('--wx', '0px');
+  widget.style.setProperty('--wy', '0px');
+  widget.style.setProperty('--rx', '45deg');
+  widget.style.setProperty('--gs', '0.5');
+  requestAnimationFrame(() => {
+    widget.style.transition = 'all 0.6s cubic-bezier(0.22, 0.68, 0.28, 1)';
+    widget.style.opacity = '1';
+    widget.style.setProperty('--rx', '0deg');
+    widget.style.setProperty('--gs', '1');
+    setTimeout(() => { widget.style.transition = ''; }, 600);
+  });
+  timeWidgets.push(widget);
+  return widget;
+}
+
 function logMatches(entry, query) {
+  if (logLevelFilter !== 'all' && (entry.level || 'info') !== logLevelFilter) return false;
   const q = (query || '').trim().toLowerCase();
   if (!q) return true;
   return (logText(entry) || '').toLowerCase().includes(q);
@@ -1085,15 +1602,72 @@ function wireCardPointer() {
     const py = (event.clientY - rect.top) / Math.max(1, rect.height);
     card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
     card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
-    card.style.setProperty('--ry', `${((px - 0.5) * 3).toFixed(2)}deg`);
-    card.style.setProperty('--rx', `${((0.5 - py) * 3).toFixed(2)}deg`);
   });
-  grid.addEventListener('pointerout', (event) => {
-    const card = event.target.closest?.('.card');
-    if (!card || card.contains(event.relatedTarget)) return;
-    card.style.removeProperty('--rx');
-    card.style.removeProperty('--ry');
+}
+
+/* ── Misc: themes, aurora, scanlines, vignette, grid ── */
+const MISC_STORAGE_KEY = 'ciberespai.misc';
+let miscSettings = {};
+try { miscSettings = JSON.parse(localStorage.getItem(MISC_STORAGE_KEY) || '{}'); } catch {}
+
+const THEMES = {
+  default: { cyan: '#4fd8ff', purple: '#a78bfa', blue: '#2f7dff', bg1: '#0a0e1a', bg2: '#050811' },
+  neon: { cyan: '#00ff88', purple: '#ff00ff', blue: '#00ccff', bg1: '#0a0a0a', bg2: '#000000' },
+  crimson: { cyan: '#ff4d6d', purple: '#ff8fab', blue: '#c9184a', bg1: '#1a0a0e', bg2: '#0d0507' },
+  emerald: { cyan: '#34d399', purple: '#6ee7b7', blue: '#059669', bg1: '#0a1a12', bg2: '#050d09' },
+  gold: { cyan: '#fbbf24', purple: '#f59e0b', blue: '#d97706', bg1: '#1a1408', bg2: '#0d0a04' },
+};
+
+function applyTheme(name) {
+  const t = THEMES[name] || THEMES.default;
+  const root = document.documentElement;
+  root.style.setProperty('--cyan', t.cyan);
+  root.style.setProperty('--purple', t.purple);
+  root.style.setProperty('--blue', t.blue);
+  document.body.style.background = `linear-gradient(180deg, ${t.bg1}, ${t.bg2})`;
+  miscSettings.theme = name;
+  saveMisc();
+  document.querySelectorAll('.misc-option').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.theme === name);
   });
+}
+
+function saveMisc() {
+  try { localStorage.setItem(MISC_STORAGE_KEY, JSON.stringify(miscSettings)); } catch {}
+}
+
+function initMisc() {
+  // Theme
+  const savedTheme = miscSettings.theme || 'default';
+  applyTheme(savedTheme);
+
+  // Theme buttons
+  document.querySelectorAll('.misc-option').forEach((btn) => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
+    btn.classList.toggle('is-active', btn.dataset.theme === savedTheme);
+  });
+
+  // Generic on/off toggles for visual effects
+  const effects = [
+    { id: 'aurora-toggle', selector: '.aurora', key: 'aurora' },
+    { id: 'scanlines-toggle', selector: '.scanlines', key: 'scanlines' },
+    { id: 'vignette-toggle', selector: '.vignette', key: 'vignette' },
+    { id: 'grid-toggle', selector: '.grid-overlay', key: 'grid' },
+  ];
+  for (const { id, selector, key } of effects) {
+    const toggle = $(id);
+    if (!toggle) continue;
+    const el = document.querySelector(selector);
+    const saved = miscSettings[key] !== false;
+    toggle.checked = saved;
+    if (!saved && el) el.style.display = 'none';
+    toggle.addEventListener('change', () => {
+      if (el) el.style.display = toggle.checked ? '' : 'none';
+      miscSettings[key] = toggle.checked;
+      saveMisc();
+    });
+  }
+
 }
 
 function wire() {
@@ -1140,20 +1714,123 @@ function wire() {
       openModal('modal-add');
       return;
     }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      $('pause-all')?.click();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      // Start all paused/waiting games
+      for (const g of (view?.games || [])) {
+        if (g.status === 'paused' || g.status === 'waiting') {
+          send(`/api/games/${g.appid}`, 'PATCH', { paused: false }).catch(() => {});
+        }
+      }
+      return;
+    }
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    const order = ['panel', 'farm', 'historial', 'cuenta', 'planes', 'acerca'];
+    const order = ['panel', 'farm', 'historial', 'stats', 'cuenta', 'planes', 'acerca', 'misc'];
     const index = Number(event.key) - 1;
     if (index >= 0 && index < order.length) showTab(order[index]);
   });
 
   window.addEventListener('resize', moveGlider);
 
+  // Paneles desplegables: animación de altura + opacidad vía CSS transition.
   document.querySelectorAll('.collapsible .collapsible-toggle').forEach((toggle) => {
     toggle.addEventListener('click', () => {
-      toggle.closest('.collapsible')?.classList.toggle('is-open');
+      // Ignore click if a drag just occurred (movement threshold exceeded)
+      if (grabJustDragged) { grabJustDragged = false; return; }
+      const panel = toggle.closest('.collapsible');
+      const body = panel?.querySelector('.collapsible-body');
+      if (!body) return;
+      const opening = !panel.classList.contains('is-open');
+      panel.classList.toggle('is-open', opening);
+      if (opening) {
+        body.style.maxHeight = body.scrollHeight + 'px';
+        body.style.opacity = '1';
+        setTimeout(() => { body.style.maxHeight = ''; }, 360);
+      } else {
+        body.style.maxHeight = body.scrollHeight + 'px';
+        void body.offsetHeight;
+        body.style.maxHeight = '0px';
+        body.style.opacity = '0';
+      }
     });
   });
+
+  // ── Decision: rail groups, status card, hero stats, emblem = movable widgets only
+  // (3D hover pop-out via CSS). Game cards & plan cards = 3D rotatable only.
+  // Collapsible panels keep grabbable 3D rotation.
+  document.querySelectorAll('.collapsible').forEach((el) => makeGrabbable3D(el, { maxRotate: 12, grabScale: 1.03, grabZ: 15 }));
+
+  // ── Make all major panels movable widgets ──
+  document.querySelectorAll('.rail-group').forEach((el, i) => makeMovableWidget(el, { id: 'rail-' + i, threshold: 8 }));
+  const movableStatus = document.querySelector('.status-card');
+  if (movableStatus) makeMovableWidget(movableStatus, { id: 'status-card', threshold: 8 });
+  document.querySelectorAll('.hero-stat').forEach((el, i) => makeMovableWidget(el, { id: 'hero-' + i, threshold: 6 }));
+  const emblemWrap = document.querySelector('.emblem-wrap');
+  if (emblemWrap) makeMovableWidget(emblemWrap, { id: 'emblem', threshold: 8 });
+
+  // ── Add time widget button ──
+  const addWidgetBtn = document.createElement('button');
+  addWidgetBtn.className = 'widget-add-btn';
+  addWidgetBtn.textContent = '🕐+';
+  addWidgetBtn.title = 'Añadir widget de reloj';
+  addWidgetBtn.addEventListener('click', () => addTimeWidget());
+  document.body.appendChild(addWidgetBtn);
+
+  // ── Reset layout button ──
+  const resetBtn = document.createElement('button');
+  resetBtn.className = 'widget-add-btn';
+  resetBtn.style.bottom = '80px';
+  resetBtn.textContent = '↺';
+  resetBtn.title = 'Restablecer posiciones';
+  resetBtn.addEventListener('click', () => {
+    widgetPositions = {};
+    saveWidgetPositions();
+    document.querySelectorAll('.widget').forEach((el) => {
+      el.style.transition = 'transform 0.5s var(--ease)';
+      el.style.setProperty('--wx', '0px');
+      el.style.setProperty('--wy', '0px');
+      widgetPositions[el.dataset.widgetId] = { x: 0, y: 0 };
+      setTimeout(() => { el.style.transition = ''; }, 500);
+    });
+  });
+  document.body.appendChild(resetBtn);
+
+  // ── Misc settings ──
+  initMisc();
+
+  // Schedule & auto-pause wiring
+  const schedToggle = $('schedule-toggle');
+  const schedStart = $('schedule-start');
+  const schedEnd = $('schedule-end');
+  const autopauseToggle = $('autopause-toggle');
+  const applySchedule = () => {
+    bridge.action('setFarmSchedule', {
+      enabled: schedToggle?.checked || false,
+      startHour: Number(schedStart?.value) || 0,
+      endHour: Number(schedEnd?.value) || 24,
+    }).catch(() => {});
+  };
+  try {
+    const s = view?.settings?.farmSchedule;
+    if (s && schedToggle) { schedToggle.checked = !!s.enabled; if (schedStart) schedStart.value = s.startHour ?? 22; if (schedEnd) schedEnd.value = s.endHour ?? 8; }
+    if (autopauseToggle) autopauseToggle.checked = !!view?.settings?.autoPauseOnActivity;
+  } catch {}
+  schedToggle?.addEventListener('change', applySchedule);
+  schedStart?.addEventListener('change', applySchedule);
+  schedEnd?.addEventListener('change', applySchedule);
+  autopauseToggle?.addEventListener('change', () => {
+    if (view?.settings) view.settings.autoPauseOnActivity = autopauseToggle.checked;
+    bridge.action('setFarmSchedule', {}).catch(() => {});
+  });
+
+  // Add initial time widget
+  addTimeWidget();
 
   $('add-game').addEventListener('click', () => openModal('modal-add'));
   $('empty-add').addEventListener('click', () => openModal('modal-add'));
@@ -1172,6 +1849,36 @@ function wire() {
     const result = await bridge.exportHistoryJson();
     if (result?.ok) toast(tr('history.exported', { path: result.path }), 'ok', 5200);
     else if (!result?.canceled) toast(tr('history.exportFailed'), 'error');
+  });
+
+  // Sync buttons
+  const syncPathInput = $('sync-path');
+  try { const saved = localStorage.getItem('ciberespai.syncPath'); if (saved && syncPathInput) syncPathInput.value = saved; } catch {}
+  $('sync-export')?.addEventListener('click', async () => {
+    const path = syncPathInput?.value?.trim();
+    if (!path) { toast('Introduce una ruta de archivo', 'error'); return; }
+    try { localStorage.setItem('ciberespai.syncPath', path); } catch {}
+    const status = $('sync-status');
+    await bridge.action('persist');
+    const result = await bridge.syncWrite?.(path, view);
+    if (result?.ok) { if (status) status.textContent = 'Exportado correctamente'; toast('Estado exportado', 'ok'); }
+    else { if (status) status.textContent = result?.error || 'Error'; toast('Error al exportar', 'error'); }
+  });
+  $('sync-import')?.addEventListener('click', async () => {
+    const path = syncPathInput?.value?.trim();
+    if (!path) { toast('Introduce una ruta de archivo', 'error'); return; }
+    try { localStorage.setItem('ciberespai.syncPath', path); } catch {}
+    const status = $('sync-status');
+    const result = await bridge.syncRead?.(path);
+    if (result?.ok && result.data) {
+      if (status) status.textContent = 'Importado correctamente';
+      const r = await bridge.action('importState', result.data);
+      if (r?.ok && r.data) applyState(r.data);
+      toast('Estado importado', 'ok');
+    } else {
+      if (status) status.textContent = result?.error || 'Error';
+      toast('Error al importar', 'error');
+    }
   });
 
   $('clear-history').addEventListener('click', async () => {
@@ -1195,6 +1902,7 @@ function wire() {
     gameFilter = event.target.value || '';
     renderGames();
   });
+  $('fav-only')?.addEventListener('change', () => renderGames());
   $('game-filter')?.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.target.value = ''; gameFilter = ''; renderGames(); }
   });
@@ -1205,11 +1913,40 @@ function wire() {
   $('log-filter')?.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.target.value = ''; logFilter = ''; renderLogs(); }
   });
+
+  document.querySelectorAll('.log-level-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      logLevelFilter = btn.dataset.level || 'all';
+      document.querySelectorAll('.log-level-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
+      renderLogs();
+    });
+  });
   $('compact-toggle')?.addEventListener('click', () => {
     compactMode = !compactMode;
     try { localStorage.setItem('ciberespai.compact', compactMode ? '1' : '0'); } catch {}
     applyCompact();
   });
+
+  $('ontop-toggle')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const isOn = btn.classList.toggle('is-active');
+    await bridge.alwaysOnTop?.(isOn);
+  });
+
+  // Mini mode toggle
+  const miniBtn = document.createElement('button');
+  miniBtn.className = 'icon-btn';
+  miniBtn.textContent = '⬜';
+  miniBtn.title = 'Modo mini';
+  miniBtn.addEventListener('click', () => {
+    document.body.classList.toggle('is-mini');
+    const isMini = document.body.classList.contains('is-mini');
+    try { localStorage.setItem('ciberespai.mini', isMini ? '1' : '0'); } catch {}
+    // Resize window via bridge if available
+    if (bridge.resizeWindow) bridge.resizeWindow(isMini ? { width: 320, height: 400 } : null);
+  });
+  document.querySelector('.topbar-right')?.appendChild(miniBtn);
+  try { if (localStorage.getItem('ciberespai.mini') === '1') document.body.classList.add('is-mini'); } catch {}
 
   $('pause-all').addEventListener('click', async () => {
     const res = await guard(send('/api/games/stop-all', 'POST'));
@@ -1235,6 +1972,8 @@ function wire() {
         { duration: 200, easing: 'ease' },
       );
       await guard(send(`/api/games/${appid}`, 'DELETE'));
+    } else if (btn.dataset.action === 'fav') {
+      await guard(send(`/api/games/${appid}`, 'PATCH', { favorite: !game.favorite }));
     }
   });
 
@@ -1413,6 +2152,38 @@ async function boot() {
   applyCompact();
   moveGlider();
   connectEvents();
+
+  // Load plugins
+  try {
+    const r = await bridge.pluginsList?.();
+    if (r?.ok && r.files?.length) {
+      for (const f of r.files) {
+        const read = await bridge.pluginsRead?.(f);
+        if (read?.ok && read.content) {
+          // Load via Blob URL instead of file:// to avoid direct filesystem access.
+          const blob = new Blob([read.content], { type: 'text/javascript' });
+          const url = URL.createObjectURL(blob);
+          const script = document.createElement('script');
+          script.type = 'module';
+          script.src = url;
+          script.onload = () => URL.revokeObjectURL(url);
+          document.head.appendChild(script);
+        }
+      }
+    }
+  } catch {}
+
+  // Poll performance metrics every 5s
+  setInterval(async () => {
+    try {
+      const r = await bridge.metrics?.();
+      if (r?.ok && r.data) {
+        const memMB = (r.data.heapUsed / 1024 / 1024).toFixed(0);
+        const el = $('rail-mem');
+        if (el) el.textContent = `${memMB} MB`;
+      }
+    } catch {}
+  }, 5000);
 }
 
 function connectEvents() {

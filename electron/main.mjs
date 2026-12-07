@@ -300,10 +300,12 @@ function createWindow() {
 
   win.loadFile(join(ROOT, 'renderer', 'index.html'));
 
-  // La app no necesita cámara, micrófono, portapapeles, notificaciones ni
-  // ningún otro permiso del navegador: se deniega todo por defecto.
-  win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  win.webContents.session.setPermissionCheckHandler(() => false);
+  // La app no necesita cámara, micrófono ni portapapeles, pero sí notificaciones
+  // del sistema para avisar de objetivos completados y desconexiones de Steam.
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(permission === 'notifications');
+  });
+  win.webContents.session.setPermissionCheckHandler((_wc, permission) => permission === 'notifications');
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -568,6 +570,18 @@ async function run(action, payload = {}) {
       return clearHistory();
     case 'purgeHistory':
       return purgeHistory(payload);
+    case 'importState':
+      return farm.loadState(payload);
+    case 'persist':
+      await farm.persist();
+      return farm.snapshot();
+    case 'setUserActive':
+      farm.setUserActive(payload?.active);
+      return farm.snapshot();
+    case 'setFarmSchedule':
+      farm.state.settings.farmSchedule = { ...farm.state.settings.farmSchedule, ...(payload || {}) };
+      farm.persist();
+      return farm.snapshot();
     default:
       throw Object.assign(new Error('Acción desconocida.'), { code: 'unknownAction' });
   }
@@ -620,6 +634,121 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('notify', async (_event, title, body) => {
+    try {
+      const { Notification } = await import('electron');
+      if (Notification.isSupported()) {
+        new Notification({ title: String(title || 'Ciberespai'), body: String(body || '') }).show();
+        return { ok: true };
+      }
+      return { ok: false, error: 'Notificaciones no soportadas.' };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Error al mostrar notificación.' };
+    }
+  });
+
+  ipcMain.handle('metrics:get', async () => {
+    try {
+      const mem = process.memoryUsage();
+      const cpu = process.cpuUsage();
+      return {
+        ok: true,
+        data: {
+          rss: mem.rss,
+          heapUsed: mem.heapUsed,
+          heapTotal: mem.heapTotal,
+          external: mem.external,
+          cpuUser: cpu.user,
+          cpuSystem: cpu.system,
+          uptime: process.uptime(),
+          pid: process.pid,
+        },
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message };
+    }
+  });
+
+  ipcMain.handle('window:resize', async (_event, size) => {
+    try {
+      if (!win || win.isDestroyed()) return { ok: false };
+      if (size && size.width && size.height) {
+        win.setMinimumSize(280, 300);
+        win.setSize(size.width, size.height, true);
+      } else {
+        win.setMinimumSize(MIN_WINDOW.width, MIN_WINDOW.height);
+        win.setSize(DEFAULT_WINDOW.width, DEFAULT_WINDOW.height, true);
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message };
+    }
+  });
+
+  ipcMain.handle('sync:read', async (_event, filePath) => {
+    try {
+      if (!filePath || !existsSync(filePath)) return { ok: false, error: 'Archivo no encontrado.' };
+      const raw = readFileSync(filePath, 'utf8');
+      return { ok: true, data: JSON.parse(raw) };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Error al leer.' };
+    }
+  });
+
+  ipcMain.handle('sync:write', async (_event, filePath, data) => {
+    try {
+      if (!filePath) return { ok: false, error: 'Ruta vacía.' };
+      writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Error al escribir.' };
+    }
+  });
+
+  ipcMain.handle('plugins:list', async () => {
+    try {
+      const pluginsDir = join(DATA_DIR, 'plugins');
+      if (!existsSync(pluginsDir)) return { ok: true, files: [] };
+      const { readdirSync } = await import('node:fs');
+      // Only allow safe filenames: alphanumeric, hyphens, underscores, dots.
+      const safeName = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(js|mjs)$/;
+      const files = readdirSync(pluginsDir).filter((f) => safeName.test(f));
+      return { ok: true, files };
+    } catch (err) {
+      return { ok: false, error: err?.message, files: [] };
+    }
+  });
+
+  ipcMain.handle('plugins:read', async (_event, name) => {
+    try {
+      // Validate filename to prevent path traversal.
+      if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.(js|mjs)$/.test(name)) {
+        return { ok: false, error: 'Nombre de plugin inválido.' };
+      }
+      const pluginsDir = join(DATA_DIR, 'plugins');
+      const filePath = join(pluginsDir, name);
+      // Ensure resolved path stays within pluginsDir.
+      if (!filePath.startsWith(pluginsDir + (process.platform === 'win32' ? '\\' : '/'))) {
+        return { ok: false, error: 'Ruta inválida.' };
+      }
+      if (!existsSync(filePath)) return { ok: false, error: 'Plugin no encontrado.' };
+      const content = readFileSync(filePath, 'utf8');
+      return { ok: true, content };
+    } catch (err) {
+      return { ok: false, error: err?.message };
+    }
+  });
+
+  ipcMain.handle('window:alwaysOnTop', async (_event, on) => {
+    try {
+      if (!win || win.isDestroyed()) return { ok: false };
+      win.setAlwaysOnTop(Boolean(on));
+      return { ok: true, on: win.isAlwaysOnTop() };
+    } catch (err) {
+      return { ok: false, error: err?.message };
+    }
+  });
+
   ipcMain.handle('search', async (_event, query) => {
     try {
       return { ok: true, items: await searchApps(query) };
@@ -664,6 +793,20 @@ async function boot() {
   if (SHOT_PLAN && ['basic', 'pro', 'premium'].includes(SHOT_PLAN)) farm.state.settings.plan = SHOT_PLAN;
   if (SEED_DEMO) seedShotDemoSession();
   registerIpc();
+
+  // Poll system idle time for auto-pause-on-activity.
+  let lastActive = null;
+  setInterval(() => {
+    try {
+      const idle = powerMonitor.getSystemIdleTime();
+      const active = idle < 120;
+      if (active !== lastActive) {
+        lastActive = active;
+        farm?.setUserActive?.(active);
+      }
+    } catch {}
+  }, 10000);
+
   // La demo no debe dejar un icono en la bandeja del usuario: solo ventana.
   if (!DEMO) createTray();
   if (!START_HIDDEN || !hasTray()) createWindow();
